@@ -4,6 +4,7 @@ import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
+import { HistorialModal } from "../registro";
 import { usePuedeAca, CompetenciaActualContext } from "../permisos";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
@@ -588,6 +589,7 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
                 clubes={clubes}
                 onGuardar={datos => guardarResultado(p, datos)}
                 onAbrirGoles={() => setModalGoles(partidos.find(x => x.docId === p.docId))}
+                ruta={`${zonaRef.path}/categorias/${catSelId}/partidos/${p.docId}`}
               />
           )}
         </>
@@ -631,8 +633,9 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
 }
 
 // ── Fila partido inline ───────────────────────────────────────────────────────
-export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles }) {
+export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, ruta }) {
   const puedeAca = usePuedeAca();
+  const [verHistorial, setVerHistorial] = useState(false);
   const puedeResultado = puedeAca("resultados");
   const puedePlanilla  = puedeAca("goleadores") || puedeAca("tarjetas");
   const [jugado,       setJugado]       = useState(partido.jugado ?? false);
@@ -729,6 +732,12 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles }) {
               ⚽ Goles / Tarjetas
             </button>
           )}
+          {ruta && (
+            <button onClick={() => setVerHistorial(true)} title="Historial de cambios"
+              style={{ background: "none", border: "1px solid #e5e7eb", borderRadius: 8, padding: "3px 7px", cursor: "pointer", fontSize: 12 }}>
+              🕓
+            </button>
+          )}
           {isDirty && puedeResultado && (
             <button onClick={guardar} disabled={guardando}
               style={{ background: guardando ? "#6b7280" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "5px 12px", cursor: guardando ? "not-allowed" : "pointer", fontSize: 11, fontWeight: 700 }}>
@@ -737,6 +746,10 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles }) {
           )}
         </div>
       </div>
+      {verHistorial && (
+        <HistorialModal ruta={ruta} onClose={() => setVerHistorial(false)}
+          titulo={`${lClub?.nombre || partido.localNombre || "?"} vs ${vClub?.nombre || partido.visitanteNombre || "?"}`} />
+      )}
     </Card>
   );
 }

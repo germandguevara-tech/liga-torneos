@@ -4,24 +4,13 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { httpsCallable } from "firebase/functions";
-import { collection, getDocs } from "firebase/firestore";
-import { db, functions } from "../../firebase";
+import { functions } from "../../firebase";
+import { cargarCompetencias } from "../registro";
 import { PERMISOS, normalizarUsuario, useAlcance } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, EmptyState, Spinner } from "../AdminUI";
 
 const llamar = httpsCallable(functions, "usuariosLiga");
 const LABEL = Object.fromEntries(PERMISOS.map(p => [p.id, p.label]));
-
-// Todas las competencias de la liga, de la temporada más nueva a la más vieja
-async function cargarCompetencias(ligaId) {
-  const temps = await getDocs(collection(db, "ligas", ligaId, "temporadas"));
-  const listas = await Promise.all(temps.docs.map(async t => {
-    const comps = await getDocs(collection(t.ref, "competencias"));
-    const temporada = t.data().nombre || String(t.data().anio || "");
-    return comps.docs.map(c => ({ id: c.id, nombre: c.data().nombre || "Sin nombre", temporada, anio: t.data().anio || 0, orden: c.data().creadaEn || 0 }));
-  }));
-  return listas.flat().sort((a, b) => (b.anio - a.anio) || a.temporada.localeCompare(b.temporada) || (a.orden - b.orden));
-}
 
 function mensajeError(e) {
   return e?.message?.replace(/^FirebaseError:\s*/, "") || "No se pudo hacer el cambio";

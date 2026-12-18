@@ -6,7 +6,7 @@ import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, Inpu
 
 const ANIO_ACTUAL = new Date().getFullYear();
 
-export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuarios }) {
+export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuarios, onIrARegistro }) {
   const puede = usePuede();
   // Temporadas: solo quien arma y no está limitado a ciertas competencias
   const { todaLaLiga } = useAlcance();
@@ -120,6 +120,18 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>Usuarios</div>
                 <div style={{ fontSize: 11, color: "#6b7280" }}>Quién puede cargar datos en esta liga</div>
+              </div>
+              <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
+            </div>
+          </Card>
+        )}
+        {puede(liga.docId, "usuarios") && (
+          <Card onClick={onIrARegistro}>
+            <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 20 }}>🕓</span>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>Registro de cambios</div>
+                <div style={{ fontSize: 11, color: "#6b7280" }}>Quién cargó o cambió cada cosa, y cuándo</div>
               </div>
               <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
             </div>

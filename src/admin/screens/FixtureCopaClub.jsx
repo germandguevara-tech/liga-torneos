@@ -679,6 +679,7 @@ function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId }) {
                 key={p.docId} partido={p} clubes={clubes}
                 onGuardar={datos => guardarResultado(p, datos)}
                 onAbrirGoles={() => setModalGoles(partidos.find(x => x.docId === p.docId))}
+                ruta={`${zonaRef.path}/categorias/${catSelId}/partidos/${p.docId}`}
               />
           )}
         </>

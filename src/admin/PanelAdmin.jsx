@@ -9,6 +9,7 @@ import Competencia from "./screens/Competencia";
 import ZonaAdmin from "./screens/ZonaAdmin";
 import JugadoresAdmin from "./screens/JugadoresAdmin";
 import UsuariosLiga from "./screens/UsuariosLiga";
+import RegistroLiga from "./screens/RegistroLiga";
 import { usePermisos } from "./permisos";
 
 export default function PanelAdmin() {
@@ -47,6 +48,10 @@ export default function PanelAdmin() {
 
   function irAJugadores() {
     setPantalla("jugadores");
+  }
+
+  if (pantalla === "registro") {
+    return <RegistroLiga liga={ligaSeleccionada} onBack={() => setPantalla("liga")} />;
   }
 
   if (pantalla === "usuarios") {
@@ -106,6 +111,7 @@ export default function PanelAdmin() {
         liga={ligaSeleccionada}
         onBack={() => setPantalla("ligas")}
         onSeleccionarTemporada={irATemporada}
+        onIrARegistro={() => setPantalla("registro")}
         onIrAUsuarios={() => setPantalla("usuarios")}
       />
     );

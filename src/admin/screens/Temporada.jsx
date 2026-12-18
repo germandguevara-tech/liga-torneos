@@ -2,11 +2,14 @@ import { useState, useEffect } from "react";
 import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
-import { usePuede } from "../permisos";
+import { usePuede, useAlcance } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 export default function Temporada({ liga, temporada, onBack, onSeleccionarCompetencia }) {
   const puedeArmar = usePuede()(liga.docId, "armado");
+  const { todaLaLiga, enCompetencia } = useAlcance();
+  // Crear y borrar competencias: solo quien no está limitado a algunas
+  const puedeCrear = puedeArmar && todaLaLiga(liga.docId);
   const [competencias, setCompetencias] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [modal, setModal] = useState(false);
@@ -27,7 +30,8 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
     setError("");
     try {
       const snap = await getDocs(compCol);
-      const items = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+      // Quien está limitado a ciertas competencias ve solo esas
+      const items = snap.docs.map(d => ({ docId: d.id, ...d.data() })).filter(c => enCompetencia(liga.docId, c.docId));
       items.sort((a, b) => (a.creadaEn || 0) - (b.creadaEn || 0));
       setCompetencias(items);
     } catch (e) {
@@ -135,7 +139,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
         titulo={temporada.nombre || String(temporada.anio)}
         subtitulo={liga.nombre + " · Competencias"}
         onBack={onBack}
-        accionLabel={puedeArmar ? "+ Competencia" : null}
+        accionLabel={puedeCrear ? "+ Competencia" : null}
         onAccion={abrirCrear}
       />
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
@@ -146,7 +150,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
           </div>
         )}
         {cargando ? <Spinner /> : competencias.length === 0 && !error ? (
-          <EmptyState emoji="🎯" titulo="Sin competencias" descripcion="Creá la primera competencia de esta temporada" />
+          <EmptyState emoji="🎯" titulo="Sin competencias" descripcion={puedeCrear ? "Creá la primera competencia de esta temporada" : "No tenés competencias asignadas en esta temporada"} />
         ) : (
           <>
             <SeccionLabel>Competencias</SeccionLabel>
@@ -169,10 +173,10 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
                     style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px", flexShrink: 0 }}
                     title="Editar"
                   >✏️</button>
-                  <button
+                  {puedeCrear && <button
                     onClick={e => { e.stopPropagation(); setPendingDelete(comp); }}
                     style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}
-                  >🗑</button>
+                  >🗑</button>}
                   </>}
                   <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
                 </div>

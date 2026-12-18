@@ -4,12 +4,24 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { httpsCallable } from "firebase/functions";
-import { functions } from "../../firebase";
-import { PERMISOS, normalizarUsuario } from "../permisos";
+import { collection, getDocs } from "firebase/firestore";
+import { db, functions } from "../../firebase";
+import { PERMISOS, normalizarUsuario, useAlcance } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, EmptyState, Spinner } from "../AdminUI";
 
 const llamar = httpsCallable(functions, "usuariosLiga");
 const LABEL = Object.fromEntries(PERMISOS.map(p => [p.id, p.label]));
+
+// Todas las competencias de la liga, de la temporada más nueva a la más vieja
+async function cargarCompetencias(ligaId) {
+  const temps = await getDocs(collection(db, "ligas", ligaId, "temporadas"));
+  const listas = await Promise.all(temps.docs.map(async t => {
+    const comps = await getDocs(collection(t.ref, "competencias"));
+    const temporada = t.data().nombre || String(t.data().anio || "");
+    return comps.docs.map(c => ({ id: c.id, nombre: c.data().nombre || "Sin nombre", temporada, anio: t.data().anio || 0, orden: c.data().creadaEn || 0 }));
+  }));
+  return listas.flat().sort((a, b) => (b.anio - a.anio) || a.temporada.localeCompare(b.temporada) || (a.orden - b.orden));
+}
 
 function mensajeError(e) {
   return e?.message?.replace(/^FirebaseError:\s*/, "") || "No se pudo hacer el cambio";
@@ -22,6 +34,16 @@ export default function UsuariosLiga({ liga, onBack }) {
   const [modal,     setModal]     = useState(null); // { tipo: "crear" | "permisos" | "password", usuario? }
   const [quitar,    setQuitar]    = useState(null);
   const [aviso,     setAviso]     = useState(null); // datos para pasarle al usuario nuevo
+  const [competencias, setCompetencias] = useState([]);
+  const { todaLaLiga, enCompetencia } = useAlcance();
+  // Quien está limitado a algunas competencias solo da acceso a esas (nunca a "todas")
+  const puedeTodas = todaLaLiga(liga.docId);
+  const compsElegibles = competencias.filter(c => enCompetencia(liga.docId, c.id));
+  const nombreComp = Object.fromEntries(competencias.map(c => [c.id, `${c.nombre} (${c.temporada})`]));
+
+  useEffect(() => {
+    cargarCompetencias(liga.docId).then(setCompetencias).catch(() => setCompetencias([]));
+  }, [liga.docId]);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -96,6 +118,11 @@ export default function UsuariosLiga({ liga, onBack }) {
                       <span key={p} style={{ background: "#dcfce7", color: "#166534", borderRadius: 999, padding: "2px 8px", fontSize: 11, fontWeight: 600 }}>{LABEL[p] || p}</span>
                     ))}
                   </div>
+                  {(u.competencias?.[liga.docId] || []).length > 0 && (
+                    <div style={{ fontSize: 11, color: "#92400e", marginTop: 4 }}>
+                      Solo en: {u.competencias[liga.docId].map(id => nombreComp[id] || "competencia borrada").join(", ")}
+                    </div>
+                  )}
                   {otras.length > 0 && <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 4 }}>También en: {otras.join(", ")}</div>}
                 </div>
                 <button title="Permisos" onClick={() => setModal({ tipo: "permisos", usuario: u })}
@@ -111,11 +138,11 @@ export default function UsuariosLiga({ liga, onBack }) {
       </div>
 
       {modal?.tipo === "crear" && (
-        <ModalCrear ligaId={liga.docId} onClose={() => setModal(null)}
+        <ModalCrear ligaId={liga.docId} competencias={compsElegibles} puedeTodas={puedeTodas} onClose={() => setModal(null)}
           onListo={async datos => { setModal(null); setAviso(datos); await cargar(); }} />
       )}
       {modal?.tipo === "permisos" && (
-        <ModalPermisos ligaId={liga.docId} usuario={modal.usuario} onClose={() => setModal(null)}
+        <ModalPermisos ligaId={liga.docId} usuario={modal.usuario} competencias={compsElegibles} puedeTodas={puedeTodas} onClose={() => setModal(null)}
           onListo={async () => { setModal(null); await cargar(); }} />
       )}
       {modal?.tipo === "password" && (
@@ -156,11 +183,51 @@ function ElegirPermisos({ valor, onChange }) {
   );
 }
 
-function ModalCrear({ ligaId, onClose, onListo }) {
+// Competencias: "todas" (lista vacía, también las que se creen después) o algunas tildadas
+function ElegirCompetencias({ competencias, puedeTodas, todas, setTodas, valor, onChange }) {
+  const opcion = (activo, onClick, titulo, detalle) => (
+    <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer", padding: "8px 10px", borderRadius: 10, border: `1px solid ${activo ? "#86efac" : "#e5e7eb"}`, background: activo ? "#f0fdf4" : "#fff" }}>
+      <input type="radio" checked={activo} onChange={onClick} style={{ marginTop: 3 }} />
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>{titulo}</div>
+        <div style={{ fontSize: 11, color: "#6b7280" }}>{detalle}</div>
+      </div>
+    </label>
+  );
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {puedeTodas && opcion(todas, () => setTodas(true), "Todas", "Toda la liga, también las competencias que se creen después")}
+      {puedeTodas && opcion(!todas, () => setTodas(false), "Solo algunas", "Ve y carga solo en las que tildes")}
+      {!todas && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingLeft: puedeTodas ? 22 : 0 }}>
+          {competencias.length === 0 && <div style={{ fontSize: 12, color: "#6b7280" }}>No hay competencias cargadas.</div>}
+          {competencias.map(c => {
+            const marcado = valor.includes(c.id);
+            return (
+              <label key={c.id} style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", fontSize: 13, color: "#111827" }}>
+                <input type="checkbox" checked={marcado} onChange={() => onChange(marcado ? valor.filter(x => x !== c.id) : [...valor, c.id])} />
+                {c.nombre} <span style={{ color: "#9ca3af", fontSize: 11 }}>{c.temporada}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Valida la elección y devuelve la lista para la función ([] = todas), o null si falta tildar
+function competenciasElegidas(todas, valor) {
+  return todas ? [] : (valor.length ? valor : null);
+}
+
+function ModalCrear({ ligaId, competencias, puedeTodas, onClose, onListo }) {
   const [usuario,   setUsuario]   = useState("");
   const [nombre,    setNombre]    = useState("");
   const [password,  setPassword]  = useState("");
   const [permisos,  setPermisos]  = useState([]);
+  const [todas,     setTodas]     = useState(puedeTodas);
+  const [comps,     setComps]     = useState([]);
   const [guardando, setGuardando] = useState(false);
   const [error,     setError]     = useState("");
   const usuarioFinal = normalizarUsuario(usuario);
@@ -168,10 +235,12 @@ function ModalCrear({ ligaId, onClose, onListo }) {
   async function crear() {
     if (usuarioFinal.length < 3) return setError("El usuario tiene que tener al menos 3 letras o números");
     if (permisos.length === 0) return setError("Elegí al menos un permiso");
+    const competenciasFinal = competenciasElegidas(todas, comps);
+    if (!competenciasFinal) return setError("Tildá al menos una competencia");
     setGuardando(true);
     setError("");
     try {
-      const r = await llamar({ accion: "crear", ligaId, usuario: usuarioFinal, nombre: nombre.trim(), password, permisos });
+      const r = await llamar({ accion: "crear", ligaId, usuario: usuarioFinal, nombre: nombre.trim(), password, permisos, competencias: competenciasFinal });
       onListo({ usuario: usuarioFinal, password, yaExistia: r.data.yaExistia });
     } catch (e) {
       setError(mensajeError(e));
@@ -197,23 +266,31 @@ function ModalCrear({ ligaId, onClose, onListo }) {
       <Campo label="Permisos en esta liga">
         <ElegirPermisos valor={permisos} onChange={setPermisos} />
       </Campo>
+      <Campo label="¿En qué competencias?">
+        <ElegirCompetencias competencias={competencias} puedeTodas={puedeTodas} todas={todas} setTodas={setTodas} valor={comps} onChange={setComps} />
+      </Campo>
       {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
       <BtnPrimary onClick={crear} disabled={guardando} fullWidth>{guardando ? "Creando..." : "Crear usuario"}</BtnPrimary>
     </Modal>
   );
 }
 
-function ModalPermisos({ ligaId, usuario, onClose, onListo }) {
+function ModalPermisos({ ligaId, usuario, competencias, puedeTodas, onClose, onListo }) {
+  const actuales = usuario.competencias?.[ligaId] || [];
   const [permisos,  setPermisos]  = useState(usuario.permisos[ligaId] || []);
+  const [todas,     setTodas]     = useState(actuales.length === 0 && puedeTodas);
+  const [comps,     setComps]     = useState(actuales);
   const [guardando, setGuardando] = useState(false);
   const [error,     setError]     = useState("");
 
   async function guardar() {
     if (permisos.length === 0) return setError("Elegí al menos un permiso (para sacarlo de la liga, usá 🗑)");
+    const competenciasFinal = competenciasElegidas(todas, comps);
+    if (!competenciasFinal) return setError("Tildá al menos una competencia");
     setGuardando(true);
     setError("");
     try {
-      await llamar({ accion: "permisos", ligaId, uid: usuario.uid, permisos });
+      await llamar({ accion: "permisos", ligaId, uid: usuario.uid, permisos, competencias: competenciasFinal });
       onListo();
     } catch (e) {
       setError(mensajeError(e));
@@ -224,6 +301,9 @@ function ModalPermisos({ ligaId, usuario, onClose, onListo }) {
   return (
     <Modal titulo={`Permisos de ${usuario.nombre || usuario.usuario}`} onClose={onClose}>
       <ElegirPermisos valor={permisos} onChange={setPermisos} />
+      <Campo label="¿En qué competencias?">
+        <ElegirCompetencias competencias={competencias} puedeTodas={puedeTodas} todas={todas} setTodas={setTodas} valor={comps} onChange={setComps} />
+      </Campo>
       {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
       <BtnPrimary onClick={guardar} disabled={guardando} fullWidth>{guardando ? "Guardando..." : "Guardar"}</BtnPrimary>
     </Modal>

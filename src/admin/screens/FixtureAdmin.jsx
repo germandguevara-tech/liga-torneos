@@ -1,10 +1,10 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useContext } from "react";
 import { collection, getDocs, doc, updateDoc, writeBatch, addDoc, query, where } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
-import { usePuedeAca } from "../permisos";
+import { usePuedeAca, CompetenciaActualContext } from "../permisos";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
 // El elemento fijo (slot más alto, o null/LIBRE para N impar) alterna local/visitante.
@@ -757,6 +757,7 @@ export function LibreRow({ partido, clubes }) {
 export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose }) {
   // Goles con "goleadores", tarjetas con "tarjetas". Lo que no puede tocar se guarda tal como estaba.
   const puedeAca = usePuedeAca();
+  const compActual = useContext(CompetenciaActualContext);
   const puedeGoles    = puedeAca("goleadores");
   const puedeTarjetas = puedeAca("tarjetas");
   const lClub = clubes.find(c => c.docId === partido.localId);
@@ -947,6 +948,8 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
         fotoUrl: "",
         clubId,
         categoriaId: catId || "",
+        // la competencia del refuerzo (las reglas la piden a quien está limitado a ciertas competencias)
+        ...(compActual ? { competenciaId: compActual.competenciaId, temporadaId: compActual.temporadaId } : {}),
       });
       let fotoUrl = "";
       if (formNuevoJug.fotoFile) {

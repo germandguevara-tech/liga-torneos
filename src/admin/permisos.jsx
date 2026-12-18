@@ -2,7 +2,9 @@
 //
 // - Admin general: tiene rol "admin" en Usuarios (App-Carnet). Puede todo, en todas las ligas.
 // - Usuario de ligas: tiene un registro en ligas_usuarios/{uid} con sus permisos por liga
-//   ({ permisos: { lifhur: ["resultados", "goleadores"], ... } }). Se crean desde la
+//   ({ permisos: { lifhur: ["resultados", "goleadores"], ... } }), y si está limitado a
+//   ciertas competencias, { competencias: { lifhur: ["idCompetencia", ...] } } (sin lista = todas).
+//   Se crean desde la
 //   pantalla Usuarios de cada liga (función usuariosLiga de App-Carnet).
 //
 // Esto solo decide qué botones mostrar. Lo que de verdad protege los datos son las reglas
@@ -42,7 +44,7 @@ export async function cargarPermisos(user) {
   try {
     const u = await getDoc(doc(db, "Usuarios", user.uid));
     if (u.exists() && (u.data().rol === "admin" || u.data().Rol === "admin")) {
-      return { esAdmin: true, permisos: {}, nombre: user.email };
+      return { esAdmin: true, permisos: {}, competencias: {}, nombre: user.email };
     }
   } catch { /* no es de App-Carnet */ }
 
@@ -50,14 +52,14 @@ export async function cargarPermisos(user) {
     const l = await getDoc(doc(db, "ligas_usuarios", user.uid));
     if (l.exists()) {
       const d = l.data();
-      return { esAdmin: false, permisos: d.permisos || {}, nombre: d.nombre || d.usuario };
+      return { esAdmin: false, permisos: d.permisos || {}, competencias: d.competencias || {}, nombre: d.nombre || d.usuario };
     }
   } catch { /* sin registro */ }
 
-  return { esAdmin: false, permisos: {}, nombre: user.email };
+  return { esAdmin: false, permisos: {}, competencias: {}, nombre: user.email };
 }
 
-export const PermisosContext = createContext({ esAdmin: false, permisos: {}, nombre: "" });
+export const PermisosContext = createContext({ esAdmin: false, permisos: {}, competencias: {}, nombre: "" });
 
 export function usePermisos() {
   return useContext(PermisosContext);
@@ -69,6 +71,26 @@ export function usePuede() {
   return (ligaId, permiso) => esAdmin || (permisos[ligaId] || []).includes(permiso);
 }
 
+// Competencias a las que está limitado en la liga ([] = todas)
+export function alcanceEn(ctx, ligaId) {
+  if (ctx.esAdmin) return [];
+  return (ctx.competencias || {})[ligaId] || [];
+}
+
+// const { todaLaLiga, enCompetencia } = useAlcance();
+//   todaLaLiga(ligaId): no está limitado (puede crear temporadas y competencias)
+//   enCompetencia(ligaId, compId): puede trabajar en esa competencia
+export function useAlcance() {
+  const ctx = usePermisos();
+  return {
+    todaLaLiga: ligaId => alcanceEn(ctx, ligaId).length === 0,
+    enCompetencia: (ligaId, compId) => {
+      const lista = alcanceEn(ctx, ligaId);
+      return lista.length === 0 || lista.includes(compId);
+    },
+  };
+}
+
 // ¿Tiene algún permiso en la liga? (para mostrarla en la lista)
 export function tieneAlgo(ctx, ligaId) {
   return ctx.esAdmin || (ctx.permisos[ligaId] || []).length > 0;
@@ -77,6 +99,9 @@ export function tieneAlgo(ctx, ligaId) {
 // Liga de la pantalla abierta, para que las partes de adentro (filas de partidos, modales...)
 // sepan qué mostrar sin pasarles la liga de mano en mano.
 export const LigaActualContext = createContext(null);
+
+// Temporada y competencia de la zona abierta (para guardar la competencia de un refuerzo nuevo)
+export const CompetenciaActualContext = createContext(null);
 
 // const puedeAca = usePuedeAca(); puedeAca("goleadores")
 export function usePuedeAca() {

@@ -3,7 +3,7 @@ import { collection, getDocs, getDoc, addDoc, deleteDoc, doc, updateDoc, setDoc,
 import { db } from "../../firebase";
 import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import FixtureAdmin    from "./FixtureAdmin";
-import { usePuede, usePuedeAca, LigaActualContext } from "../permisos";
+import { usePuede, usePuedeAca, LigaActualContext, CompetenciaActualContext } from "../permisos";
 import FixtureCopaClub from "./FixtureCopaClub";
 import BracketAdmin   from "./BracketAdmin";
 import ReconstruirResumen from "../ReconstruirResumen";
@@ -22,7 +22,9 @@ export default function ZonaAdmin(props) {
   // Las partes de adentro de la zona preguntan los permisos de esta liga
   return (
     <LigaActualContext.Provider value={props.liga.docId}>
-      <ZonaAdminContenido {...props} />
+      <CompetenciaActualContext.Provider value={{ competenciaId: props.competencia.docId, temporadaId: props.temporada.docId }}>
+        <ZonaAdminContenido {...props} />
+      </CompetenciaActualContext.Provider>
     </LigaActualContext.Provider>
   );
 }

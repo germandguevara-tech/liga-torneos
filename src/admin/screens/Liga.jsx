@@ -1,14 +1,16 @@
 import { useState, useEffect } from "react";
 import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../../firebase";
-import { usePuede } from "../permisos";
+import { usePuede, useAlcance } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 const ANIO_ACTUAL = new Date().getFullYear();
 
 export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuarios }) {
   const puede = usePuede();
-  const puedeArmar = puede(liga.docId, "armado");
+  // Temporadas: solo quien arma y no está limitado a ciertas competencias
+  const { todaLaLiga } = useAlcance();
+  const puedeArmar = puede(liga.docId, "armado") && todaLaLiga(liga.docId);
   const [temporadas, setTemporadas] = useState([]);
   const [cargando,   setCargando]   = useState(true);
   const [modal,      setModal]      = useState(false);

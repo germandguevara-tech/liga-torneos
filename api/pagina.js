@@ -1,9 +1,26 @@
+/* global process */
 // Devuelve la página de la app (index.html) con los datos de la liga del dominio:
 // nombre de la pestaña, color, ícono para instalarla en el celular (también en iPhone)
 // y la liga ya resuelta (window.__LIGA__), así la app arranca sin buscarla.
 // vercel.json manda acá todas las direcciones de la app; los archivos (js, css,
 // íconos, index.html) se sirven directo, sin pasar por esta función.
+import { readFile } from "fs/promises";
+import path from "path";
 import { ligaDe } from "./_liga.js";
+
+// index.html va incluido en la función (vercel.json → functions.includeFiles), así no
+// se pide por internet (en los sitios de prueba Vercel pediría iniciar sesión).
+let htmlGuardado = null;
+async function leerIndex(proto, host) {
+  if (htmlGuardado) return htmlGuardado;
+  try {
+    htmlGuardado = await readFile(path.join(process.cwd(), "dist", "index.html"), "utf8");
+  } catch {
+    const r = await fetch(`${proto}://${host}/index.html`);
+    return r.text();
+  }
+  return htmlGuardado;
+}
 
 const DEFECTO = { id: "", nombre: "Liga", color: "#1a3a2a", logoUrl: "/icon-512.png" };
 
@@ -26,8 +43,7 @@ export default async function handler(req, res) {
   const proto = req.headers["x-forwarded-proto"] || "https";
   const url = new URL(req.url, `${proto}://${host}`);
 
-  const r = await fetch(`${proto}://${host}/index.html`);
-  const html = await r.text();
+  const html = await leerIndex(proto, host);
 
   let liga = null;
   try {

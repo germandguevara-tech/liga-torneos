@@ -1,8 +1,24 @@
 {
   "routes": [
-    { "src": "/", "dest": "/api/pagina" },
-    { "src": "/manifest.json", "dest": "/api/manifest" },
-    { "handle": "filesystem" },
-    { "src": "/(.*)", "dest": "/api/pagina" }
-  ]
+    {
+      "src": "/",
+      "dest": "/api/pagina"
+    },
+    {
+      "src": "/manifest.json",
+      "dest": "/api/manifest"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/api/pagina"
+    }
+  ],
+  "functions": {
+    "api/pagina.js": {
+      "includeFiles": "dist/index.html"
+    }
+  }
 }

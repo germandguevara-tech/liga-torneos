@@ -3,6 +3,7 @@ import { collection, getDocs, getDoc, addDoc, deleteDoc, doc, updateDoc, setDoc,
 import { db } from "../../firebase";
 import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import FixtureAdmin    from "./FixtureAdmin";
+import { usePuede, usePuedeAca, LigaActualContext } from "../permisos";
 import FixtureCopaClub from "./FixtureCopaClub";
 import BracketAdmin   from "./BracketAdmin";
 import ReconstruirResumen from "../ReconstruirResumen";
@@ -17,8 +18,19 @@ const CRITERIOS_DEFAULT = [
   { id: "fairPlay",       label: "Fair play",              activo: false },
 ];
 
-export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }) {
-  const [tab, setTab] = useState("config");
+export default function ZonaAdmin(props) {
+  // Las partes de adentro de la zona preguntan los permisos de esta liga
+  return (
+    <LigaActualContext.Provider value={props.liga.docId}>
+      <ZonaAdminContenido {...props} />
+    </LigaActualContext.Provider>
+  );
+}
+
+function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
+  const puede = usePuede();
+  const puedeArmar = puede(liga.docId, "armado");
+  const [tab, setTab] = useState(puedeArmar ? "config" : "fixture");
   // Persiste el estado publicado entre cambios de pestaña (evita que el fixture se resetee)
   const [zonaPublicada, setZonaPublicada] = useState(zona.publicado ?? false);
 
@@ -176,15 +188,19 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
   const tieneTablas  = config.tipo === "liga" || config.tipo === "copa_club" || config.tipo === "copa";
   const tienePlayoff = config.tipo === "copa_club" || config.tipo === "elim_club";
 
+  // Cada pestaña se ve con alguno de estos permisos (Tablas, con cualquiera: es para mirar)
+  const p = id => puede(liga.docId, id);
+  const cargaPartidos = p("armado") || p("resultados") || p("goleadores") || p("tarjetas");
   const TABS = [
-    { id: "config",        label: "Config"        },
-    ...(config.tipoParticipantes === "clubes" ? [{ id: "participantes", label: "Participantes" }] : []),
-    ...(tieneFixture ? [{ id: "fixture",  label: "Fixture"  }] : []),
+    ...(p("armado") ? [{ id: "config", label: "Config" }] : []),
+    ...(config.tipoParticipantes === "clubes" && p("armado") ? [{ id: "participantes", label: "Participantes" }] : []),
+    ...(tieneFixture && cargaPartidos ? [{ id: "fixture",  label: "Fixture"  }] : []),
     ...(tieneTablas  ? [{ id: "tablas",   label: "Tablas"   }] : []),
-    ...(tieneBracket ? [{ id: "bracket",  label: "Bracket"  }] : []),
-    ...(tienePlayoff ? [{ id: "playoff",  label: "Play Off" }] : []),
-    { id: "sanciones",     label: "Sanciones"     },
+    ...(tieneBracket && (p("armado") || p("resultados")) ? [{ id: "bracket",  label: "Bracket"  }] : []),
+    ...(tienePlayoff && (p("armado") || p("resultados")) ? [{ id: "playoff",  label: "Play Off" }] : []),
+    ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones" }] : []),
   ];
+  const tabVisible = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
 
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
@@ -199,7 +215,7 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
         <div style={{ display: "flex", maxWidth: 600, margin: "0 auto", padding: "0 8px" }}>
           {TABS.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
-              style={{ padding: "10px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 13, fontWeight: tab === t.id ? 700 : 500, color: tab === t.id ? "#1a3a2a" : "#6b7280", borderBottom: tab === t.id ? "2px solid #4ade80" : "2px solid transparent", whiteSpace: "nowrap" }}>
+              style={{ padding: "10px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 13, fontWeight: tabVisible === t.id ? 700 : 500, color: tabVisible === t.id ? "#1a3a2a" : "#6b7280", borderBottom: tabVisible === t.id ? "2px solid #4ade80" : "2px solid transparent", whiteSpace: "nowrap" }}>
               {t.label}
             </button>
           ))}
@@ -207,7 +223,9 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
       </div>
 
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, maxWidth: 600, margin: "0 auto" }}>
-        {tab === "config" && (
+        {/* Las pestañas eligen la primera categoría al abrirse: esperan a que estén cargadas */}
+        {cargandoCats || cargandoClubes ? <Spinner /> : <>
+        {tabVisible === "config" && (
           <TabConfig
             config={config} setConfig={setConfig}
             tablaConf={tablaConf} setTablaConf={setTablaConf}
@@ -219,8 +237,8 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
             publicado={zonaPublicada}
           />
         )}
-        {tab === "config" && <ReconstruirResumen zonaRef={zonaRef} compRef={compRef} />}
-        {tab === "participantes" && config.tipo === "copa_club" && (
+        {tabVisible === "config" && <ReconstruirResumen zonaRef={zonaRef} compRef={compRef} />}
+        {tabVisible === "participantes" && config.tipo === "copa_club" && (
           <TabParticipantesCopaClub
             clubes={clubes}
             categorias={categorias}
@@ -236,7 +254,7 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
             publicado={zona.publicado ?? false}
           />
         )}
-        {tab === "participantes" && config.tipo !== "copa_club" && (
+        {tabVisible === "participantes" && config.tipo !== "copa_club" && (
           <TabParticipantes
             clubes={clubes} categorias={categorias} cargando={cargandoClubes || cargandoCats}
             participantesIds={participantesIds} setParticipantesIds={setParticipantesIds}
@@ -248,7 +266,7 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
             onResetFixture={resetearFixture}
           />
         )}
-        {tab === "fixture" && config.tipo === "copa_club" && (
+        {tabVisible === "fixture" && config.tipo === "copa_club" && (
           <FixtureCopaClub
             zonaRef={zonaRef} zona={zona} ligaId={liga.docId}
             grupos={grupos} clubes={clubes} categorias={categoriasZona}
@@ -258,7 +276,7 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
             onEditarFixture={() => setZonaPublicada(false)}
           />
         )}
-        {tab === "fixture" && config.tipo !== "copa_club" && tieneFixture && (
+        {tabVisible === "fixture" && config.tipo !== "copa_club" && tieneFixture && (
           <FixtureAdmin
             zonaRef={zonaRef} zona={zona} ligaId={liga.docId}
             clubes={clubesZona} categorias={categoriasZona}
@@ -267,7 +285,7 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
             onEditarFixture={() => setZonaPublicada(false)}
           />
         )}
-        {tab === "tablas" && tieneTablas && (
+        {tabVisible === "tablas" && tieneTablas && (
           <>
             <TabTablas
               zonaRef={zonaRef} zona={{ ...zona, tipo: config.tipo, puntosPorVictoria: config.puntosPorVictoria, puntosPorEmpate: config.puntosPorEmpate }} grupos={grupos}
@@ -290,13 +308,13 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
             />
           </>
         )}
-        {tab === "bracket" && (
+        {tabVisible === "bracket" && (
           <BracketAdmin zonaRef={zonaRef} zona={zona} clubes={clubesZona} categorias={categoriasZona} />
         )}
-        {tab === "playoff" && tienePlayoff && (
+        {tabVisible === "playoff" && tienePlayoff && (
           <TabPlayOff zonaRef={zonaRef} clubes={clubesZona} categorias={categoriasZona} tipoInicial={zona.tipoPlayoff || "club"} puntosPorVictoria={config.puntosPorVictoria} />
         )}
-        {tab === "sanciones" && (
+        {tabVisible === "sanciones" && (
           <TabSanciones
             zonaRef={zonaRef}
             ligaId={liga.docId}
@@ -304,6 +322,7 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
             categorias={categoriasZona}
           />
         )}
+        </>}
       </div>
 
     </div>
@@ -1041,6 +1060,7 @@ function GrupoCard({ grupo, clubes, clubsDisponibles, onRenombrar, onAgregarClub
 // TAB TABLAS – COPA POR CLUB: una tabla por grupo para cada categoría
 // ══════════════════════════════════════════════════════════════════════════════
 function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTablaConf }) {
+  const puedeSancionar = usePuedeAca()("tarjetas");
   const mostrarGeneral = tablaConf?.tablaGeneralActiva;
   const opciones = [
     ...categorias.map(c => ({ id: c.docId, tipo: "cat", label: c.nombre })),
@@ -1192,10 +1212,10 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
             <SeccionLabel>Descuentos de puntos</SeccionLabel>
-            <button onClick={() => setModalSancion("nueva")}
+            {puedeSancionar && <button onClick={() => setModalSancion("nueva")}
               style={{ background: "none", border: "1px solid #fca5a5", borderRadius: 6, color: "#dc2626", cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "3px 8px" }}>
               + Agregar
-            </button>
+            </button>}
           </div>
           {sanciones.length > 0 && (
             <Card>
@@ -1206,10 +1226,12 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
                       <b>{s.clubNombre}</b> · <span style={{ color: "#dc2626", fontWeight: 700 }}>−{s.puntos} pts</span>
                       {s.motivo && <span style={{ color: "#6b7280" }}> · {s.motivo}</span>}
                     </span>
+                    {puedeSancionar && <>
                     <button onClick={() => setModalSancion(i)}
                       style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 13 }}>✏️</button>
                     <button onClick={() => setPendingDelSancion(i)}
                       style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 14 }}>✕</button>
+                    </>}
                   </div>
                 ))}
               </div>
@@ -1240,6 +1262,7 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
 // TAB TABLAS
 // ══════════════════════════════════════════════════════════════════════════════
 function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTablaConf, tablaAcumConf, setTablaAcumConf, compRef }) {
+  const puedeSancionar = usePuedeAca()("tarjetas");
   // Copa por club: tablas separadas por grupo para cada categoría
   if (zona.tipo === "copa_club") {
     return (
@@ -1433,10 +1456,10 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
           {/* Sanciones */}
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
             <SeccionLabel>Descuentos de puntos</SeccionLabel>
-            <button onClick={() => setModalSancion("nueva")}
+            {puedeSancionar && <button onClick={() => setModalSancion("nueva")}
               style={{ background: "none", border: "1px solid #fca5a5", borderRadius: 6, color: "#dc2626", cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "3px 8px" }}>
               + Agregar
-            </button>
+            </button>}
           </div>
           {sanciones.length > 0 && (
             <Card>
@@ -1447,10 +1470,12 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
                       <b>{s.clubNombre}</b> · <span style={{ color: "#dc2626", fontWeight: 700 }}>−{s.puntos} pts</span>
                       {s.motivo && <span style={{ color: "#6b7280" }}> · {s.motivo}</span>}
                     </span>
+                    {puedeSancionar && <>
                     <button onClick={() => setModalSancion(i)}
                       style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 13 }}>✏️</button>
                     <button onClick={() => setPendingDelSancion(i)}
                       style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 14 }}>✕</button>
+                    </>}
                   </div>
                 ))}
               </div>
@@ -1953,6 +1978,7 @@ function ModalNuevaSancion({ zonaRef, ligaId, clubes, categorias, onGuardar, onC
 const btnIconStylePO = { background: "none", border: "1px solid #dcfce7", borderRadius: 8, padding: "4px 9px", cursor: "pointer", fontSize: 13, color: "#6b7280" };
 
 function TabPlayOff({ zonaRef, clubes, categorias, tipoInicial, puntosPorVictoria }) {
+  const puedeArmar = usePuedeAca()("armado");
   const [tipoPlayoff, setTipoPlayoff] = useState(tipoInicial);
   const [catSelId, setCatSelId] = useState(categorias[0]?.docId || "");
 
@@ -1973,7 +1999,7 @@ function TabPlayOff({ zonaRef, clubes, categorias, tipoInicial, puntosPorVictori
           <SeccionLabel>Tipo de Play Off</SeccionLabel>
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             {["club", "categoria"].map(t => (
-              <button key={t} onClick={() => cambiarTipo(t)}
+              <button key={t} onClick={() => puedeArmar && cambiarTipo(t)} disabled={!puedeArmar && tipoPlayoff !== t}
                 style={{ flex: 1, padding: "9px 0", border: "none", borderRadius: 10, cursor: "pointer", fontWeight: 600, fontSize: 13,
                   background: tipoPlayoff === t ? "#1a3a2a" : "#f0fdf4",
                   color: tipoPlayoff === t ? "#fff" : "#1a3a2a" }}>
@@ -2013,6 +2039,7 @@ function TabPlayOff({ zonaRef, clubes, categorias, tipoInicial, puntosPorVictori
 }
 
 function GestorCopas({ copasRef, zonaRef, clubes, categorias, puntosPorVictoria }) {
+  const puedeArmar = usePuedeAca()("armado");
   const [copas, setCopas] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [creando, setCreando] = useState(false);
@@ -2070,7 +2097,7 @@ function GestorCopas({ copasRef, zonaRef, clubes, categorias, puntosPorVictoria 
           }}
         />
       ))}
-      <Card>
+      {puedeArmar && <Card>
         <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
           <SeccionLabel>Nueva Copa</SeccionLabel>
           <div style={{ display: "flex", gap: 8 }}>
@@ -2082,12 +2109,13 @@ function GestorCopas({ copasRef, zonaRef, clubes, categorias, puntosPorVictoria 
             </BtnPrimary>
           </div>
         </div>
-      </Card>
+      </Card>}
     </div>
   );
 }
 
 function CopaPlayOffCard({ copa, copaDocRef, zonaRef, clubes, categorias, puntosPorVictoria, onEliminar, onRenombrar }) {
+  const puedeArmar = usePuedeAca()("armado");
   const [ramas, setRamas]               = useState([]);
   const [cargando, setCargando]         = useState(true);
   const [editandoNombre, setEditandoNombre] = useState(false);
@@ -2138,8 +2166,10 @@ function CopaPlayOffCard({ copa, copaDocRef, zonaRef, clubes, categorias, puntos
           ) : (
             <>
               <div style={{ flex: 1, fontWeight: 700, fontSize: 15, color: "#1a3a2a" }}>🏆 {copa.nombre}</div>
+              {puedeArmar && <>
               <button onClick={() => setEditandoNombre(true)} style={btnIconStylePO}>✏️</button>
               <button onClick={() => setConfirmarEliminar(true)} style={btnIconStylePO}>🗑️</button>
+              </>}
             </>
           )}
         </div>
@@ -2160,14 +2190,14 @@ function CopaPlayOffCard({ copa, copaDocRef, zonaRef, clubes, categorias, puntos
                 onActualizar={(data) => setRamas(prev => prev.map(r => r.docId === rama.docId ? { ...r, ...data } : r))}
               />
             ))}
-            <div style={{ display: "flex", gap: 8 }}>
+            {puedeArmar && <div style={{ display: "flex", gap: 8 }}>
               <InputAdmin placeholder="Nueva rama (ej: Final, Semifinal...)" value={nuevaRama}
                 onChange={e => setNuevaRama(e.target.value)}
                 onKeyDown={e => e.key === "Enter" && crearRama()} style={{ flex: 1 }} />
               <BtnPrimary onClick={crearRama} disabled={creandoRama || !nuevaRama.trim()}>
                 {creandoRama ? "..." : "+ Rama"}
               </BtnPrimary>
-            </div>
+            </div>}
           </>
         )}
       </div>
@@ -2184,11 +2214,14 @@ function CopaPlayOffCard({ copa, copaDocRef, zonaRef, clubes, categorias, puntos
 }
 
 function RamaPlayOffCard({ rama, ramaDocRef, zonaRef, clubes, categorias, puntosPorVictoria, onEliminar, onActualizar }) {
+  const puedeAca = usePuedeAca();
+  const puedeArmar = puedeAca("armado");
+  const puedeResultados = puedeAca("resultados");
   const esModoClub = !!(categorias && categorias.length > 0);
   const tieneResultados = (rama.partidos || []).some(p =>
     esModoClub ? (p.ptsLocal != null || p.ptsLocalVuelta != null) : (p.jugado || p.jugadoVuelta)
   );
-  const [modoEdicion, setModoEdicion]         = useState(!rama.publicada);
+  const [modoEdicion, setModoEdicion]         = useState(!rama.publicada && puedeArmar);
   const [partidos, setPartidos]               = useState(rama.partidos || []);
   const [guardando, setGuardando]             = useState(false);
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
@@ -2328,13 +2361,13 @@ function RamaPlayOffCard({ rama, ramaDocRef, zonaRef, clubes, categorias, puntos
             {rama.publicada && <span style={{ marginLeft: 8, fontSize: 10, background: "#dcfce7", color: "#166534", borderRadius: 10, padding: "2px 7px", fontWeight: 600 }}>Publicada</span>}
           </div>
         )}
-        <button onClick={() => { setNombreEdit(rama.nombre); setEditandoNombre(v => !v); }} style={btnIconStylePO} title="Renombrar rama">✏️</button>
-        {!tieneResultados && (
+        {puedeArmar && <button onClick={() => { setNombreEdit(rama.nombre); setEditandoNombre(v => !v); }} style={btnIconStylePO} title="Renombrar rama">✏️</button>}
+        {puedeArmar && !tieneResultados && (
           <button onClick={() => setModoEdicion(v => !v)} style={btnIconStylePO}>
             {modoEdicion ? "Ver" : "Editar"}
           </button>
         )}
-        <button onClick={() => setConfirmarEliminar(true)} style={{ ...btnIconStylePO, color: "#ef4444" }} title="Eliminar rama">🗑️</button>
+        {puedeArmar && <button onClick={() => setConfirmarEliminar(true)} style={{ ...btnIconStylePO, color: "#ef4444" }} title="Eliminar rama">🗑️</button>}
       </div>
 
       {/* Modo edición */}
@@ -2399,7 +2432,7 @@ function RamaPlayOffCard({ rama, ramaDocRef, zonaRef, clubes, categorias, puntos
       {!modoEdicion && partidos.map(p => {
         const lc = clubes.find(c => c.docId === p.localId);
         const vc = clubes.find(c => c.docId === p.visitanteId);
-        const btnEliminar = (
+        const btnEliminar = puedeArmar && (
           <button
             onClick={e => { e.stopPropagation(); sincPartidos(partidos.filter(x => x.id !== p.id)); }}
             style={{ background: "none", border: "none", borderLeft: "1px solid #e5e7eb", padding: "0 10px", cursor: "pointer", color: "#ef4444", fontSize: 14, flexShrink: 0, alignSelf: "stretch", display: "flex", alignItems: "center" }}
@@ -2411,11 +2444,11 @@ function RamaPlayOffCard({ rama, ramaDocRef, zonaRef, clubes, categorias, puntos
               <div style={{ flex: 1 }}>
                 <PartidoPlayOffRow partido={p} clubLocal={lc} clubVisitante={vc} pierna="ida"
                   esModoClub={esModoClub} sinBorde
-                  onClick={() => setModalResultado({ partidoId: p.id, pierna: "ida" })} />
+                  onClick={() => puedeResultados && setModalResultado({ partidoId: p.id, pierna: "ida" })} />
                 <div style={{ height: 1, background: "#e5e7eb" }} />
                 <PartidoPlayOffRow partido={p} clubLocal={vc} clubVisitante={lc} pierna="vuelta"
                   esModoClub={esModoClub} sinBorde
-                  onClick={() => setModalResultado({ partidoId: p.id, pierna: "vuelta" })} />
+                  onClick={() => puedeResultados && setModalResultado({ partidoId: p.id, pierna: "vuelta" })} />
               </div>
               {btnEliminar}
             </div>
@@ -2426,7 +2459,7 @@ function RamaPlayOffCard({ rama, ramaDocRef, zonaRef, clubes, categorias, puntos
             <div style={{ flex: 1 }}>
               <PartidoPlayOffRow partido={p} clubLocal={lc} clubVisitante={vc} pierna="ida"
                 esModoClub={esModoClub} sinBorde
-                onClick={() => setModalResultado({ partidoId: p.id, pierna: "ida" })} />
+                onClick={() => puedeResultados && setModalResultado({ partidoId: p.id, pierna: "ida" })} />
             </div>
             {btnEliminar}
           </div>

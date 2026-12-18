@@ -1,14 +1,21 @@
 import { useState, useEffect } from "react";
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "../firebase";
 import { Navigate } from "react-router-dom";
+import { cargarPermisos, PermisosContext } from "./permisos";
 
 export default function RutaProtegida({ children }) {
-  const [estado, setEstado] = useState("cargando"); // "cargando" | "autenticado" | "noAutenticado"
+  const [estado, setEstado] = useState("cargando"); // "cargando" | "autenticado" | "noAutenticado" | "sinPermisos"
+  const [permisos, setPermisos] = useState(null);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, user => {
-      setEstado(user ? "autenticado" : "noAutenticado");
+    const unsub = onAuthStateChanged(auth, async user => {
+      if (!user) { setEstado("noAutenticado"); return; }
+      setEstado("cargando");
+      const p = await cargarPermisos(user);
+      const algo = p.esAdmin || Object.values(p.permisos).some(l => l.length > 0);
+      setPermisos(p);
+      setEstado(algo ? "autenticado" : "sinPermisos");
     });
     return unsub;
   }, []);
@@ -24,5 +31,23 @@ export default function RutaProtegida({ children }) {
 
   if (estado === "noAutenticado") return <Navigate to="/admin/login" replace />;
 
-  return children;
+  if (estado === "sinPermisos") {
+    return (
+      <div style={{ minHeight: "100vh", background: "#1a3a2a", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
+        <div style={{ background: "#fff", borderRadius: 16, padding: 24, maxWidth: 360, textAlign: "center" }}>
+          <div style={{ fontSize: 32 }}>🔒</div>
+          <div style={{ fontWeight: 800, fontSize: 16, marginTop: 8, color: "#111827" }}>Sin permisos en el panel</div>
+          <div style={{ fontSize: 13, color: "#6b7280", marginTop: 6 }}>
+            Tu usuario no tiene permisos en ninguna liga. Pedile al administrador que te los dé.
+          </div>
+          <button onClick={() => signOut(auth)}
+            style={{ marginTop: 16, background: "#1a3a2a", color: "#fff", border: "none", borderRadius: 10, padding: "10px 20px", fontWeight: 700, cursor: "pointer" }}>
+            Salir
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return <PermisosContext.Provider value={permisos}>{children}</PermisosContext.Provider>;
 }

@@ -8,9 +8,12 @@ import Temporada from "./screens/Temporada";
 import Competencia from "./screens/Competencia";
 import ZonaAdmin from "./screens/ZonaAdmin";
 import JugadoresAdmin from "./screens/JugadoresAdmin";
+import UsuariosLiga from "./screens/UsuariosLiga";
+import { usePermisos } from "./permisos";
 
 export default function PanelAdmin() {
   const navigate = useNavigate();
+  const { nombre } = usePermisos();
   const [pantalla, setPantalla] = useState("ligas"); // ligas | liga | temporada | competencia | zona | jugadores
   const [ligaSeleccionada,       setLigaSeleccionada]       = useState(null);
   const [temporadaSeleccionada,  setTemporadaSeleccionada]  = useState(null);
@@ -44,6 +47,10 @@ export default function PanelAdmin() {
 
   function irAJugadores() {
     setPantalla("jugadores");
+  }
+
+  if (pantalla === "usuarios") {
+    return <UsuariosLiga liga={ligaSeleccionada} onBack={() => setPantalla("liga")} />;
   }
 
   if (pantalla === "jugadores") {
@@ -99,6 +106,7 @@ export default function PanelAdmin() {
         liga={ligaSeleccionada}
         onBack={() => setPantalla("ligas")}
         onSeleccionarTemporada={irATemporada}
+        onIrAUsuarios={() => setPantalla("usuarios")}
       />
     );
   }
@@ -113,7 +121,7 @@ export default function PanelAdmin() {
           </div>
           <div style={{ flex: 1 }}>
             <div style={{ color: "#fff", fontSize: 14, fontWeight: 800 }}>Panel Admin</div>
-            <div style={{ color: "#86efac", fontSize: 11, marginTop: 1 }}>{auth.currentUser?.email}</div>
+            <div style={{ color: "#86efac", fontSize: 11, marginTop: 1 }}>{nombre || auth.currentUser?.email}</div>
           </div>
           <button onClick={handleCerrarSesion} style={{ background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.2)", color: "#bbf7d0", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, fontWeight: 600 }}>
             Salir

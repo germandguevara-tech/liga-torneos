@@ -2,9 +2,11 @@ import { useState, useEffect } from "react";
 import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
+import { usePuede } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 export default function Temporada({ liga, temporada, onBack, onSeleccionarCompetencia }) {
+  const puedeArmar = usePuede()(liga.docId, "armado");
   const [competencias, setCompetencias] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [modal, setModal] = useState(false);
@@ -133,7 +135,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
         titulo={temporada.nombre || String(temporada.anio)}
         subtitulo={liga.nombre + " · Competencias"}
         onBack={onBack}
-        accionLabel="+ Competencia"
+        accionLabel={puedeArmar ? "+ Competencia" : null}
         onAccion={abrirCrear}
       />
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
@@ -161,6 +163,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
                     <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{comp.nombre}</div>
                     {comp.descripcion && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{comp.descripcion}</div>}
                   </div>
+                  {puedeArmar && <>
                   <button
                     onClick={e => abrirEditar(e, comp)}
                     style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px", flexShrink: 0 }}
@@ -170,6 +173,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
                     onClick={e => { e.stopPropagation(); setPendingDelete(comp); }}
                     style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}
                   >🗑</button>
+                  </>}
                   <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
                 </div>
               </Card>

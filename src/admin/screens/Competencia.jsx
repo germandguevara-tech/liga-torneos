@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc, setDoc, writeBatch, query, where } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
+import { usePuede } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 const TIPO_LABEL = {
@@ -19,6 +20,8 @@ const PARTICIPANTES_LABEL = {
 };
 
 export default function Competencia({ liga, temporada, competencia, onBack, onSeleccionarZona, onIrAJugadores }) {
+  const puede = usePuede();
+  const puedeArmar = puede(liga.docId, "armado");
   const [tab, setTab] = useState("zonas");
 
   const ligaRef  = doc(db, "ligas", liga.docId);
@@ -331,21 +334,21 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         {tab === "zonas" && (
           <>
             {/* Jugadores */}
-            <div onClick={onIrAJugadores} style={{ background: "#fff", borderRadius: 14, border: "1px solid #dcfce7", boxShadow: "0 1px 6px rgba(0,0,0,0.06)", padding: "13px 16px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
+            {puede(liga.docId, "jugadores") && <div onClick={onIrAJugadores} style={{ background: "#fff", borderRadius: 14, border: "1px solid #dcfce7", boxShadow: "0 1px 6px rgba(0,0,0,0.06)", padding: "13px 16px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
               <div style={{ width: 42, height: 42, borderRadius: 12, background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>👥</div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>Gestión de Jugadores</div>
                 <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>Carga masiva, manual y duplicados</div>
               </div>
               <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
-            </div>
+            </div>}
 
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            {puedeArmar && <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button onClick={() => { setModalZona(true); setNombreZona(""); setErrorZ(""); }}
                 style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
                 + Zona
               </button>
-            </div>
+            </div>}
 
             {errorZ && !cargandoZ && (
               <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: "12px 16px", color: "#dc2626", fontSize: 13 }}>
@@ -358,7 +361,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
               <>
                 <SeccionLabel>Zonas</SeccionLabel>
                 {zonas.map((zona, idx) => (
-                  <ZonaCard key={zona.docId} zona={zona} onSeleccionar={onSeleccionarZona} onEliminar={setPendingDelZona}
+                  <ZonaCard key={zona.docId} zona={zona} editable={puedeArmar} onSeleccionar={onSeleccionarZona} onEliminar={setPendingDelZona}
                     onEditar={z => { setModalEditZona(z); setEditNombreZona(z.nombre); }}
                     onSubir={idx > 0 ? () => reordenarZona(idx, -1) : null}
                     onBajar={idx < zonas.length - 1 ? () => reordenarZona(idx, 1) : null}
@@ -372,12 +375,12 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         {/* ── CLUBES ── */}
         {tab === "clubes" && (
           <>
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            {puedeArmar && <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button onClick={() => { setModalClub(true); setErrorC(""); }}
                 style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
                 + Club
               </button>
-            </div>
+            </div>}
             {errorC && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorC}</div>}
             {cargandoC ? <Spinner /> : clubes.length === 0 ? (
               <EmptyState emoji="🏟" titulo="Sin clubes" descripcion="Agregá los clubes de esta competencia" />
@@ -386,10 +389,12 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
                 <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 12 }}>
                   <LogoClub club={club} size={40} />
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{club.nombre}</div>
+                  {puedeArmar && <>
                   <button onClick={() => { setModalEditClub(club); setEditNombreClub(club.nombre); setEditLogoPreview(club.logoUrl || null); setEditLogoFile(null); setErrorC(""); }}
                     style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px" }}>✏️</button>
                   <button onClick={() => setPendingDelClub(club)}
                     style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px" }}>🗑</button>
+                  </>}
                 </div>
               </Card>
             ))}
@@ -399,12 +404,12 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         {/* ── CATEGORÍAS ── */}
         {tab === "categorias" && (
           <>
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            {puedeArmar && <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button onClick={() => { setModalCat(true); setErrorCat(""); }}
                 style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
                 + Categoría
               </button>
-            </div>
+            </div>}
             {errorCat && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorCat}</div>}
             {cargandoCat ? <Spinner /> : categorias.length === 0 ? (
               <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá las categorías de esta competencia" />
@@ -412,10 +417,12 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
               <Card key={cat.docId}>
                 <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
+                  {puedeArmar && <>
                   <button onClick={() => { setModalEditCat(cat); setEditNombreCat(cat.nombre); setErrorCat(""); }}
                     style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px" }}>✏️</button>
                   <button onClick={() => setPendingDelCat(cat)}
                     style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px" }}>🗑</button>
+                  </>}
                 </div>
               </Card>
             ))}
@@ -566,7 +573,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
   );
 }
 
-function ZonaCard({ zona, onSeleccionar, onEliminar, onEditar, onSubir, onBajar }) {
+function ZonaCard({ zona, editable, onSeleccionar, onEliminar, onEditar, onSubir, onBajar }) {
   const tipoLabel          = TIPO_LABEL[zona.tipo]                        || "";
   const participantesLabel = PARTICIPANTES_LABEL[zona.tipoParticipantes] || "";
 
@@ -576,24 +583,26 @@ function ZonaCard({ zona, onSeleccionar, onEliminar, onEditar, onSubir, onBajar 
       style={{ background: "#fff", borderRadius: 14, border: "1px solid #dcfce7", boxShadow: "0 1px 6px rgba(0,0,0,0.06)", overflow: "hidden", cursor: "pointer" }}
     >
       <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
+        {editable && <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
           <button onClick={e => { e.stopPropagation(); onSubir?.(); }}
             disabled={!onSubir}
             style={{ background: "none", border: "none", cursor: onSubir ? "pointer" : "default", color: onSubir ? "#6b7280" : "#d1fae5", fontSize: 13, padding: "1px 4px", lineHeight: 1 }}>▲</button>
           <button onClick={e => { e.stopPropagation(); onBajar?.(); }}
             disabled={!onBajar}
             style={{ background: "none", border: "none", cursor: onBajar ? "pointer" : "default", color: onBajar ? "#6b7280" : "#d1fae5", fontSize: 13, padding: "1px 4px", lineHeight: 1 }}>▼</button>
-        </div>
+        </div>}
         <div style={{ width: 42, height: 42, borderRadius: 12, background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>🗂</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{zona.nombre}</div>
           {tipoLabel && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{tipoLabel}</div>}
           {participantesLabel && <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 1 }}>{participantesLabel}</div>}
         </div>
+        {editable && <>
         <button onClick={e => { e.stopPropagation(); onEditar(zona); }}
           style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px", flexShrink: 0 }}>✏️</button>
         <button onClick={e => { e.stopPropagation(); onEliminar(zona); }}
           style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}>🗑</button>
+        </>}
         <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
       </div>
     </div>

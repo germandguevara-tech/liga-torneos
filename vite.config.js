@@ -19,6 +19,15 @@ export default defineConfig(() => {
     ],
     server: {
       hmr: { port: 5173 },
+      // Modo de prueba con los emuladores de Firebase (?emulador, ver src/firebase.js):
+      // la app les habla a través de este mismo servidor.
+      proxy: {
+        '/google.firestore.v1.Firestore': { target: 'http://127.0.0.1:8080', ws: true },
+        '/identitytoolkit.googleapis.com': 'http://127.0.0.1:9099',
+        '/securetoken.googleapis.com':     'http://127.0.0.1:9099',
+        '/emulator':                       'http://127.0.0.1:9099',
+        '/demo-ligas':                     'http://127.0.0.1:5001',
+      },
     },
   }
 })

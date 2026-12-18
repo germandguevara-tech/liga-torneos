@@ -4,6 +4,7 @@ import { db } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { PartidoRowInline, LibreRow, GolesModal } from "./FixtureAdmin";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
+import { usePuedeAca } from "../permisos";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
 function calcRondas(slots) {
@@ -73,6 +74,10 @@ function fechaLeg(iso) {
 // MAIN
 // ══════════════════════════════════════════════════════════════════════════════
 export default function FixtureCopaClub({ zonaRef, zona, grupos, clubes, categorias, gruposFixtureConf, setGruposFixtureConf, publicado, onPublicado, onEditarFixture, ligaId }) {
+  const puedeArmar = usePuedeAca()("armado");
+  if (!publicado && !puedeArmar) {
+    return <EmptyState emoji="📋" titulo="Fixture sin publicar" descripcion="Cuando se publique el fixture vas a poder cargar los partidos acá" />;
+  }
   if (publicado) {
     return (
       <PostPublicacion
@@ -694,6 +699,7 @@ function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId }) {
 // POST-PUBLICACIÓN
 // ══════════════════════════════════════════════════════════════════════════════
 function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, onEditarFixture }) {
+  const puedeArmar = usePuedeAca()("armado");
   const [grupoSelId,    setGrupoSelId]    = useState(grupos[0]?.id || "");
   const [hayResultados, setHayResultados] = useState(null);
   const [modalConfEdit, setModalConfEdit] = useState(false);
@@ -758,13 +764,13 @@ function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, on
         </div>
       )}
 
-      {hayResultados === false && (
+      {puedeArmar && hayResultados === false && (
         <button onClick={() => setModalConfEdit(true)}
           style={{ background: "#fff7ed", color: "#c2410c", border: "1.5px solid #fed7aa", borderRadius: 12, padding: "11px 16px", cursor: "pointer", fontSize: 13, fontWeight: 700, width: "100%", marginBottom: 4 }}>
           ✏️ Editar fixture
         </button>
       )}
-      {hayResultados === true && (
+      {puedeArmar && hayResultados === true && (
         <div style={{ background: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#991b1b", fontWeight: 600, marginBottom: 4 }}>
           ⚠️ No se puede editar el fixture porque ya hay resultados cargados.
         </div>

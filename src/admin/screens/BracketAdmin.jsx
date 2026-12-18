@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { db } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import { usePuedeAca } from "../permisos";
 
 export default function BracketAdmin({ zonaRef, zona, clubes, categorias }) {
   if (zona.tipo === "copa_club")    return <BracketClubCat zonaRef={zonaRef} clubes={clubes} categorias={categorias} />;
@@ -15,6 +16,7 @@ export default function BracketAdmin({ zonaRef, zona, clubes, categorias }) {
 // COPA_CLUB — Ramas → Fases → Cruces con resultados por categoría
 // ══════════════════════════════════════════════════════════════════════════════
 function BracketClubCat({ zonaRef, clubes, categorias }) {
+  const puedeArmar = usePuedeAca()("armado");
   const ramasCol = collection(zonaRef, "ramas");
   const [ramas,      setRamas]      = useState([]);
   const [cargando,   setCargando]   = useState(true);
@@ -57,12 +59,12 @@ function BracketClubCat({ zonaRef, clubes, categorias }) {
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      {puedeArmar && <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <button onClick={() => setModalRama(true)}
           style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
           + Rama
         </button>
-      </div>
+      </div>}
 
       {ramas.length === 0 ? (
         <EmptyState emoji="🏆" titulo="Sin ramas" descripcion="Creá las ramas del torneo (Copa Oro, Copa Plata...)" />
@@ -116,6 +118,7 @@ function BracketSimple({ zonaRef, clubes }) {
 // COPA POR CLUB — Ramas → Fases → Cruces
 // ══════════════════════════════════════════════════════════════════════════════
 function BracketClub({ zonaRef, clubes }) {
+  const puedeArmar = usePuedeAca()("armado");
   const ramasCol = collection(zonaRef, "ramas");
   const [ramas,      setRamas]      = useState([]);
   const [cargando,   setCargando]   = useState(true);
@@ -158,12 +161,12 @@ function BracketClub({ zonaRef, clubes }) {
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      {puedeArmar && <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <button onClick={() => setModalRama(true)}
           style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
           + Rama
         </button>
-      </div>
+      </div>}
 
       {ramas.length === 0 ? (
         <EmptyState emoji="🏆" titulo="Sin ramas" descripcion="Creá las ramas del torneo (Copa Oro, Copa Plata...)" />
@@ -232,6 +235,7 @@ function BracketCat({ zonaRef, clubes, categorias }) {
 // FASES dentro de una Rama o Categoría
 // ══════════════════════════════════════════════════════════════════════════════
 function FasesSection({ parentRef, clubes, categorias, useCatResults, onEliminarParent }) {
+  const puedeArmar = usePuedeAca()("armado");
   const fasesCol  = collection(parentRef, "fases");
   const [fases,             setFases]             = useState([]);
   const [primeraFaseCruces, setPrimeraFaseCruces] = useState([]);
@@ -289,16 +293,16 @@ function FasesSection({ parentRef, clubes, categorias, useCatResults, onEliminar
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
         <SeccionLabel>Fases</SeccionLabel>
         <div style={{ display: "flex", gap: 8 }}>
-          {onEliminarParent && (
+          {puedeArmar && onEliminarParent && (
             <button onClick={onEliminarParent}
               style={{ background: "none", border: "1px solid #fecaca", color: "#dc2626", borderRadius: 8, padding: "5px 10px", cursor: "pointer", fontSize: 11, fontWeight: 600 }}>
               Eliminar rama
             </button>
           )}
-          <button onClick={() => setModalFase(true)}
+          {puedeArmar && <button onClick={() => setModalFase(true)}
             style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
             + Fase
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -317,7 +321,7 @@ function FasesSection({ parentRef, clubes, categorias, useCatResults, onEliminar
 
           {faseSel && (
             <>
-              <Card>
+              {puedeArmar && <Card>
                 <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                   <Switch value={faseSel.idaYVuelta} onChange={() => toggleIdaVuelta(faseSel)} />
                   <span style={{ fontSize: 13, color: "#374151", flex: 1 }}>Ida y vuelta</span>
@@ -326,7 +330,7 @@ function FasesSection({ parentRef, clubes, categorias, useCatResults, onEliminar
                     Eliminar fase
                   </button>
                 </div>
-              </Card>
+              </Card>}
               {(() => {
                 const faseSelIdx = fases.findIndex(f => f.docId === faseSelId);
                 const clubesFase = faseSelIdx > 0 && primeraFaseCruces.length > 0
@@ -371,6 +375,7 @@ function FasesSection({ parentRef, clubes, categorias, useCatResults, onEliminar
 // CRUCES dentro de una Fase
 // ══════════════════════════════════════════════════════════════════════════════
 function CrucesSection({ faseRef, fase, clubes, categorias, useCatResults }) {
+  const puedeArmar = usePuedeAca()("armado");
   const crucesCol = collection(faseRef, "cruces");
   const [cruces,        setCruces]        = useState([]);
   const [cargando,      setCargando]      = useState(true);
@@ -430,10 +435,10 @@ function CrucesSection({ faseRef, fase, clubes, categorias, useCatResults }) {
     <>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
         <SeccionLabel>Cruces — {fase.nombre}</SeccionLabel>
-        <button onClick={() => setModalCruce(true)}
+        {puedeArmar && <button onClick={() => setModalCruce(true)}
           style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
           + Cruce
-        </button>
+        </button>}
       </div>
 
       {cruces.length === 0 ? (
@@ -486,6 +491,9 @@ function CrucesSection({ faseRef, fase, clubes, categorias, useCatResults }) {
 
 // ── Fila de cruce con resultado inline ────────────────────────────────────────
 function CruceRow({ cruce, fase, clubes, onGuardar, onEliminar }) {
+  const puedeAca = usePuedeAca();
+  const puedeArmar = puedeAca("armado");
+  const puedeResultados = puedeAca("resultados");
   const [jugado,  setJugado]  = useState(cruce.jugado ?? false);
   const [gl,      setGl]      = useState(cruce.golesLocal        != null ? String(cruce.golesLocal)        : "");
   const [gv,      setGv]      = useState(cruce.golesVisitante    != null ? String(cruce.golesVisitante)    : "");
@@ -576,17 +584,17 @@ function CruceRow({ cruce, fase, clubes, onGuardar, onEliminar }) {
 
         {/* Controles */}
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Switch value={jugado} onChange={v => {
+          {puedeResultados && <Switch value={jugado} onChange={v => {
             setJugado(v);
             if (!v) { setGl(""); setGv(""); setGlV(""); setGvV(""); setHayPen(false); setPl(""); setPv(""); }
-          }} />
+          }} />}
           <span style={{ fontSize: 12, color: "#374151", flex: 1 }}>{jugado ? "Jugado" : "Pendiente"}</span>
-          <button onClick={onEliminar}
-            style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 15, padding: "2px 4px" }}>🗑</button>
-          <button onClick={guardar} disabled={guardando}
+          {puedeArmar && <button onClick={onEliminar}
+            style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 15, padding: "2px 4px" }}>🗑</button>}
+          {puedeResultados && <button onClick={guardar} disabled={guardando}
             style={{ background: guardando ? "#9ca3af" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "5px 12px", cursor: guardando ? "not-allowed" : "pointer", fontSize: 11, fontWeight: 700 }}>
             {guardando ? "..." : "Guardar"}
-          </button>
+          </button>}
         </div>
       </div>
     </Card>
@@ -629,6 +637,9 @@ function calcularGanadorClub(cruce, categorias) {
 }
 
 function CruceRowClub({ cruce, fase, clubes, categorias, onGuardar, onEliminar }) {
+  const puedeAca = usePuedeAca();
+  const puedeArmar = puedeAca("armado");
+  const puedeResultados = puedeAca("resultados");
   const [jugado,       setJugado]       = useState(cruce.jugado ?? false);
   const [catPenalesId, setCatPenalesId] = useState(cruce.catPenalesId || "");
   const [catResultados, setCatResultados] = useState(() => {
@@ -735,7 +746,7 @@ function CruceRowClub({ cruce, fase, clubes, categorias, onGuardar, onEliminar }
 
         {/* Controls */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, paddingTop: 4, borderTop: "1px solid #f0fdf4" }}>
-          <Switch value={jugado} onChange={v => {
+          {puedeResultados && <Switch value={jugado} onChange={v => {
             setJugado(v);
             if (!v) {
               setCatResultados(prev => {
@@ -744,14 +755,14 @@ function CruceRowClub({ cruce, fase, clubes, categorias, onGuardar, onEliminar }
                 return reset;
               });
             }
-          }} />
+          }} />}
           <span style={{ fontSize: 12, color: "#374151", flex: 1 }}>{jugado ? "Jugado" : "Pendiente"}</span>
-          <button onClick={onEliminar}
-            style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 15, padding: "2px 4px" }}>🗑</button>
-          <button onClick={guardar} disabled={guardando}
+          {puedeArmar && <button onClick={onEliminar}
+            style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 15, padding: "2px 4px" }}>🗑</button>}
+          {puedeResultados && <button onClick={guardar} disabled={guardando}
             style={{ background: guardando ? "#9ca3af" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "5px 12px", cursor: guardando ? "not-allowed" : "pointer", fontSize: 11, fontWeight: 700 }}>
             {guardando ? "..." : "Guardar"}
-          </button>
+          </button>}
         </div>
       </div>
     </Card>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../firebase";
 import { useNavigate } from "react-router-dom";
+import { emailParaIngresar } from "./permisos";
 
 export default function LoginAdmin() {
   const [email, setEmail] = useState("");
@@ -15,7 +16,7 @@ export default function LoginAdmin() {
     setCargando(true);
     setError(null);
     try {
-      await signInWithEmailAndPassword(auth, email, password);
+      await signInWithEmailAndPassword(auth, emailParaIngresar(email), password);
       navigate("/admin");
     } catch (err) {
       setError(mensajeError(err.code));
@@ -26,7 +27,7 @@ export default function LoginAdmin() {
 
   function mensajeError(code) {
     if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found")
-      return "Email o contraseña incorrectos";
+      return "Usuario o contraseña incorrectos";
     if (code === "auth/too-many-requests")
       return "Demasiados intentos. Intentá más tarde";
     return "Error al iniciar sesión";
@@ -47,10 +48,10 @@ export default function LoginAdmin() {
         {/* Form */}
         <form onSubmit={handleLogin} style={{ background: "#fff", borderRadius: "0 0 16px 16px", padding: 24, boxShadow: "0 4px 20px rgba(0,0,0,0.08)", display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontSize: 12, fontWeight: 600, color: "#374151" }}>Email</label>
+            <label style={{ fontSize: 12, fontWeight: 600, color: "#374151" }}>Usuario o email</label>
             <input
-              type="email" value={email} onChange={e => setEmail(e.target.value)}
-              required autoComplete="email" placeholder="admin@ejemplo.com"
+              type="text" value={email} onChange={e => setEmail(e.target.value)}
+              required autoComplete="username" autoCapitalize="none" placeholder="Tu usuario o email"
               style={{ border: "1px solid #d1fae5", borderRadius: 10, padding: "10px 12px", fontSize: 14, color: "#111827", outline: "none", background: "#f0fdf4" }}
             />
           </div>

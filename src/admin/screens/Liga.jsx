@@ -1,11 +1,14 @@
 import { useState, useEffect } from "react";
 import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../../firebase";
+import { usePuede } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 const ANIO_ACTUAL = new Date().getFullYear();
 
-export default function Liga({ liga, onBack, onSeleccionarTemporada }) {
+export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuarios }) {
+  const puede = usePuede();
+  const puedeArmar = puede(liga.docId, "armado");
   const [temporadas, setTemporadas] = useState([]);
   const [cargando,   setCargando]   = useState(true);
   const [modal,      setModal]      = useState(false);
@@ -100,13 +103,25 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada }) {
 
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
-      <HeaderAdmin titulo={liga.nombre} subtitulo="Temporadas" onBack={onBack} accionLabel="+ Temporada" onAccion={() => { setModal(true); setError(""); }} />
+      <HeaderAdmin titulo={liga.nombre} subtitulo="Temporadas" onBack={onBack} accionLabel={puedeArmar ? "+ Temporada" : null} onAccion={() => { setModal(true); setError(""); }} />
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
         {error && !cargando && (
           <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: "12px 16px", color: "#dc2626", fontSize: 13 }}>
             {error}
             <button onClick={cargar} style={{ marginLeft: 10, textDecoration: "underline", background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 13 }}>Reintentar</button>
           </div>
+        )}
+        {puede(liga.docId, "usuarios") && (
+          <Card onClick={onIrAUsuarios}>
+            <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 20 }}>👥</span>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>Usuarios</div>
+                <div style={{ fontSize: 11, color: "#6b7280" }}>Quién puede cargar datos en esta liga</div>
+              </div>
+              <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
+            </div>
+          </Card>
         )}
         {cargando ? <Spinner /> : temporadas.length === 0 && !error ? (
           <EmptyState emoji="📅" titulo="Sin temporadas" descripcion="Creá la primera temporada" />
@@ -122,6 +137,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada }) {
                       key={t.docId}
                       temp={t}
                       onSeleccionar={onSeleccionarTemporada}
+                      editable={puedeArmar}
                       onToggle={toggleActiva}
                       onEliminar={setPendingDelete}
                       onEditar={temp => { setEditModal(temp); setEditNombre(nombreDisplay(temp)); setEditError(""); }}
@@ -142,6 +158,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada }) {
                       key={t.docId}
                       temp={t}
                       onSeleccionar={onSeleccionarTemporada}
+                      editable={puedeArmar}
                       onToggle={toggleActiva}
                       onEliminar={setPendingDelete}
                       onEditar={temp => { setEditModal(temp); setEditNombre(nombreDisplay(temp)); setEditError(""); }}
@@ -190,18 +207,18 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada }) {
   );
 }
 
-function TemporadaCard({ temp, onSeleccionar, onToggle, onEliminar, onEditar, onSubir, onBajar }) {
+function TemporadaCard({ temp, editable, onSeleccionar, onToggle, onEliminar, onEditar, onSubir, onBajar }) {
   const nombre = temp.nombre || String(temp.anio);
   return (
     <Card>
       <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 8 }}>
         {/* Reorder */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
+        {editable && <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
           <button onClick={e => { e.stopPropagation(); onSubir?.(); }} disabled={!onSubir}
             style={{ background: "none", border: "none", cursor: onSubir ? "pointer" : "default", color: onSubir ? "#6b7280" : "#d1fae5", fontSize: 13, padding: "1px 4px", lineHeight: 1 }}>▲</button>
           <button onClick={e => { e.stopPropagation(); onBajar?.(); }} disabled={!onBajar}
             style={{ background: "none", border: "none", cursor: onBajar ? "pointer" : "default", color: onBajar ? "#6b7280" : "#d1fae5", fontSize: 13, padding: "1px 4px", lineHeight: 1 }}>▼</button>
-        </div>
+        </div>}
         {/* Name */}
         <div style={{ flex: 1, minWidth: 0, cursor: "pointer" }} onClick={() => onSeleccionar(temp)}>
           <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{nombre}</div>
@@ -209,11 +226,13 @@ function TemporadaCard({ temp, onSeleccionar, onToggle, onEliminar, onEditar, on
         </div>
         {/* Controls */}
         <span style={{ fontSize: 11, color: temp.activa ? "#166534" : "#6b7280" }}>{temp.activa ? "Activa" : "Inactiva"}</span>
+        {editable && <>
         <Switch value={temp.activa} onChange={() => onToggle(temp)} />
         <button onClick={e => { e.stopPropagation(); onEditar(temp); }}
           style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 4px" }}>✏️</button>
         <button onClick={e => { e.stopPropagation(); onEliminar(temp); }}
           style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 4px" }}>🗑</button>
+        </>}
         <span style={{ fontSize: 18, color: "#9ca3af", cursor: "pointer" }} onClick={() => onSeleccionar(temp)}>›</span>
       </div>
     </Card>

@@ -108,7 +108,7 @@ export function Spinner() {
   );
 }
 
-export function ConfirmModal({ mensaje, onConfirmar, onCancelar }) {
+export function ConfirmModal({ mensaje, onConfirmar, onCancelar, textoBoton = "Eliminar" }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200, padding: 24 }}>
       <div style={{ background: "#fff", borderRadius: 16, padding: 24, maxWidth: 300, width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -116,7 +116,7 @@ export function ConfirmModal({ mensaje, onConfirmar, onCancelar }) {
         {mensaje && <div style={{ fontSize: 13, color: "#6b7280", textAlign: "center" }}>{mensaje}</div>}
         <div style={{ display: "flex", gap: 10 }}>
           <button onClick={onCancelar} style={{ flex: 1, padding: "10px", border: "1px solid #d1d5db", borderRadius: 10, background: "#fff", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#374151" }}>Cancelar</button>
-          <button onClick={onConfirmar} style={{ flex: 1, padding: "10px", border: "none", borderRadius: 10, background: "#dc2626", cursor: "pointer", fontSize: 13, fontWeight: 700, color: "#fff" }}>Eliminar</button>
+          <button onClick={onConfirmar} style={{ flex: 1, padding: "10px", border: "none", borderRadius: 10, background: "#dc2626", cursor: "pointer", fontSize: 13, fontWeight: 700, color: "#fff" }}>{textoBoton}</button>
         </div>
       </div>
     </div>

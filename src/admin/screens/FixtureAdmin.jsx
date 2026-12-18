@@ -4,6 +4,7 @@ import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
+import { usePuedeAca } from "../permisos";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
 // El elemento fijo (slot más alto, o null/LIBRE para N impar) alterna local/visitante.
@@ -43,6 +44,10 @@ function calcRondas(slots) {
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 export default function FixtureAdmin({ zonaRef, zona, ligaId, clubes, categorias, publicado, onPublicado, onEditarFixture }) {
+  const puedeArmar = usePuedeAca()("armado");
+  if (!publicado && !puedeArmar) {
+    return <EmptyState emoji="📋" titulo="Fixture sin publicar" descripcion="Cuando se publique el fixture vas a poder cargar los partidos acá" />;
+  }
   const sortedClubes = [...clubes].sort((a, b) => a.nombre.localeCompare(b.nombre));
   const sortedCats   = [...categorias].sort((a, b) => (a.orden ?? 9999) - (b.orden ?? 9999));
 
@@ -426,6 +431,7 @@ function ManualFixtureEditor({ clubes, fechasManual, setFechasManual, totalReale
 // POST-PUBLICACIÓN
 // ══════════════════════════════════════════════════════════════════════════════
 function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFixture }) {
+  const puedeArmar = usePuedeAca()("armado");
   const [catSelId,      setCatSelId]      = useState(categorias[0]?.docId || "");
   const [partidos,      setPartidos]      = useState([]);
   const [cargando,      setCargando]      = useState(false);
@@ -521,7 +527,7 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
       )}
 
       {/* Editar fixture */}
-      {hayResultados === false && (
+      {puedeArmar && hayResultados === false && (
         <button
           onClick={() => setModalConfEdit(true)}
           style={{ background: "#fff7ed", color: "#c2410c", border: "1.5px solid #fed7aa", borderRadius: 12, padding: "11px 16px", cursor: "pointer", fontSize: 13, fontWeight: 700, width: "100%", marginBottom: 4 }}
@@ -529,7 +535,7 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
           ✏️ Editar fixture
         </button>
       )}
-      {hayResultados === true && (
+      {puedeArmar && hayResultados === true && (
         <div style={{ background: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#991b1b", fontWeight: 600, marginBottom: 4 }}>
           ⚠️ No se puede editar el fixture porque ya hay resultados cargados.
         </div>
@@ -626,6 +632,9 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
 
 // ── Fila partido inline ───────────────────────────────────────────────────────
 export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles }) {
+  const puedeAca = usePuedeAca();
+  const puedeResultado = puedeAca("resultados");
+  const puedePlanilla  = puedeAca("goleadores") || puedeAca("tarjetas");
   const [jugado,       setJugado]       = useState(partido.jugado ?? false);
   const [gl,           setGl]           = useState(partido.golesLocal     != null ? String(partido.golesLocal)     : "");
   const [gv,           setGv]           = useState(partido.golesVisitante != null ? String(partido.golesVisitante) : "");
@@ -677,10 +686,10 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles }) {
           </div>
           {jugado ? (
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-              <input type="number" min="0" value={gl} onChange={e => { setGl(e.target.value); setError(""); }}
+              <input type="number" min="0" value={gl} disabled={!puedeResultado} onChange={e => { setGl(e.target.value); setError(""); }}
                 style={{ width: 40, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px", fontSize: 14, fontWeight: 700, color: "#111827", background: "#fff", outline: "none" }} />
               <span style={{ color: "#9ca3af", fontWeight: 700 }}>—</span>
-              <input type="number" min="0" value={gv} onChange={e => { setGv(e.target.value); setError(""); }}
+              <input type="number" min="0" value={gv} disabled={!puedeResultado} onChange={e => { setGv(e.target.value); setError(""); }}
                 style={{ width: 40, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px", fontSize: 14, fontWeight: 700, color: "#111827", background: "#fff", outline: "none" }} />
             </div>
           ) : (
@@ -696,7 +705,7 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles }) {
         {/* Partido perdido para ambos */}
         {jugado && (
           <label style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, cursor: "pointer" }}>
-            <input type="checkbox" checked={perdidoAmbos} onChange={e => { setPerdidoAmbos(e.target.checked); setError(""); }}
+            <input type="checkbox" checked={perdidoAmbos} disabled={!puedeResultado} onChange={e => { setPerdidoAmbos(e.target.checked); setError(""); }}
               style={{ width: 11, height: 11, accentColor: "#dc2626", cursor: "pointer" }} />
             <span style={{ fontSize: 10, color: perdidoAmbos ? "#dc2626" : "#9ca3af" }}>
               Perdido para ambos
@@ -707,18 +716,20 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles }) {
         {error && <div style={{ fontSize: 11, color: "#dc2626", marginTop: 4 }}>{error}</div>}
         {/* Controls */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
-          <Switch value={jugado} onChange={v => { setJugado(v); if (!v) { setGl(""); setGv(""); setPerdidoAmbos(false); } setError(""); }} />
-          <span style={{ fontSize: 11, color: "#6b7280", flex: 1 }}>Jugado</span>
+          {puedeResultado
+            ? <Switch value={jugado} onChange={v => { setJugado(v); if (!v) { setGl(""); setGv(""); setPerdidoAmbos(false); } setError(""); }} />
+            : null}
+          <span style={{ fontSize: 11, color: "#6b7280", flex: 1 }}>{puedeResultado ? "Jugado" : (jugado ? "Jugado" : "Sin jugar")}</span>
           {sinGoles && (
             <span title="Sin goles/tarjetas cargados" style={{ fontSize: 14 }}>⚠️</span>
           )}
-          {partido.jugado && (
+          {partido.jugado && puedePlanilla && (
             <button onClick={onAbrirGoles}
               style={{ background: "none", border: "1px solid #dcfce7", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontSize: 11, color: "#374151", fontWeight: 600 }}>
               ⚽ Goles / Tarjetas
             </button>
           )}
-          {isDirty && (
+          {isDirty && puedeResultado && (
             <button onClick={guardar} disabled={guardando}
               style={{ background: guardando ? "#6b7280" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "5px 12px", cursor: guardando ? "not-allowed" : "pointer", fontSize: 11, fontWeight: 700 }}>
               {guardando ? "..." : "✓ Guardar"}
@@ -744,6 +755,10 @@ export function LibreRow({ partido, clubes }) {
 
 // ── Modal goles y tarjetas (2 columnas por equipo) ────────────────────────────
 export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose }) {
+  // Goles con "goleadores", tarjetas con "tarjetas". Lo que no puede tocar se guarda tal como estaba.
+  const puedeAca = usePuedeAca();
+  const puedeGoles    = puedeAca("goleadores");
+  const puedeTarjetas = puedeAca("tarjetas");
   const lClub = clubes.find(c => c.docId === partido.localId);
   const vClub = clubes.find(c => c.docId === partido.visitanteId);
   const lN = lClub?.nombre || partido.localNombre || "Local";
@@ -841,8 +856,8 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
     const resL = partido.golesLocal ?? 0;
     const resV = partido.golesVisitante ?? 0;
 
-    if (totalL > resL) { setError(`Los goles del local (${totalL}) superan el resultado (${resL}).`); return; }
-    if (totalV > resV) { setError(`Los goles del visitante (${totalV}) superan el resultado (${resV}).`); return; }
+    if (puedeGoles && totalL > resL) { setError(`Los goles del local (${totalL}) superan el resultado (${resL}).`); return; }
+    if (puedeGoles && totalV > resV) { setError(`Los goles del visitante (${totalV}) superan el resultado (${resV}).`); return; }
 
     setError("");
     setGuardando(true);
@@ -863,7 +878,11 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
     process(visitJugs, "visitante");
 
     try {
-      await onGuardar({ goles, tarjetas, refuerzos });
+      await onGuardar({
+        goles:    puedeGoles    ? goles    : (partido.goles    || []),
+        tarjetas: puedeTarjetas ? tarjetas : (partido.tarjetas || []),
+        refuerzos,
+      });
     } finally {
       setGuardando(false);
     }
@@ -975,6 +994,7 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             {/* Local */}
             <ColEquipo
+              puedeGoles={puedeGoles} puedeTarjetas={puedeTarjetas}
               titulo={lN}
               jugs={filtL}
               stats={stats}
@@ -990,6 +1010,7 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
             />
             {/* Visitante */}
             <ColEquipo
+              puedeGoles={puedeGoles} puedeTarjetas={puedeTarjetas}
               titulo={vN}
               jugs={filtV}
               stats={stats}
@@ -1045,7 +1066,7 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
           )}
 
           <BtnPrimary onClick={guardar} disabled={guardando} fullWidth>
-            {guardando ? "Guardando..." : "Guardar goles y tarjetas"}
+            {guardando ? "Guardando..." : puedeGoles && puedeTarjetas ? "Guardar goles y tarjetas" : puedeGoles ? "Guardar goles" : "Guardar tarjetas"}
           </BtnPrimary>
         </>
       )}
@@ -1054,7 +1075,7 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
 }
 
 // ── Columna de equipo en GolesModal ───────────────────────────────────────────
-function ColEquipo({ titulo, jugs, stats, setStat, search, setSearch, dniInput, setDniInput, buscando, onBuscarDni, errorDni, onEliminarRefuerzo }) {
+function ColEquipo({ titulo, jugs, stats, setStat, search, setSearch, dniInput, setDniInput, buscando, onBuscarDni, errorDni, onEliminarRefuerzo, puedeGoles, puedeTarjetas }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ fontSize: 11, fontWeight: 700, color: "#166534", background: "#dcfce7", borderRadius: 6, padding: "4px 8px", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -1097,20 +1118,20 @@ function ColEquipo({ titulo, jugs, stats, setStat, search, setSearch, dniInput, 
                   <span style={{ fontSize: 11 }}>⚽</span>
                   <input
                     type="number" min="0" max="20"
-                    value={s.goles}
+                    value={s.goles} disabled={!puedeGoles}
                     onChange={e => setStat(j.docId, "goles", Math.max(0, parseInt(e.target.value) || 0))}
                     style={{ width: 34, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 5, padding: "2px 4px", fontSize: 12, fontWeight: 700, outline: "none" }}
                   />
                 </div>
                 {/* Amarilla */}
                 <label style={{ display: "flex", alignItems: "center", gap: 2, cursor: "pointer" }}>
-                  <input type="checkbox" checked={s.amarilla} onChange={e => setStat(j.docId, "amarilla", e.target.checked)}
+                  <input type="checkbox" checked={s.amarilla} disabled={!puedeTarjetas} onChange={e => setStat(j.docId, "amarilla", e.target.checked)}
                     style={{ width: 14, height: 14, accentColor: "#ca8a04" }} />
                   <span style={{ fontSize: 13 }}>🟨</span>
                 </label>
                 {/* Roja */}
                 <label style={{ display: "flex", alignItems: "center", gap: 2, cursor: "pointer" }}>
-                  <input type="checkbox" checked={s.roja} onChange={e => setStat(j.docId, "roja", e.target.checked)}
+                  <input type="checkbox" checked={s.roja} disabled={!puedeTarjetas} onChange={e => setStat(j.docId, "roja", e.target.checked)}
                     style={{ width: 14, height: 14, accentColor: "#dc2626" }} />
                   <span style={{ fontSize: 13 }}>🟥</span>
                 </label>

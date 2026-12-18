@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { collection, getDocs, setDoc, getDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
+import { usePermisos, tieneAlgo } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 const COLORES_DEFAULT = { colorPrincipal: "#1a3a2a", colorAcento: "#4ade80", colorFondo: "#f0fdf4" };
@@ -27,6 +28,9 @@ export default function Ligas({ onSeleccionar }) {
   const [guardando,     setGuardando]     = useState(false);
   const [error,         setError]         = useState("");
   const [pendingDelete, setPendingDelete] = useState(null);
+  // Crear, editar y borrar ligas: solo el admin general. Los demás ven solo sus ligas.
+  const permisosCtx = usePermisos();
+  const esAdmin = permisosCtx.esAdmin;
 
   async function cargar() {
     setCargando(true);
@@ -34,7 +38,9 @@ export default function Ligas({ onSeleccionar }) {
     try {
       const lifhurRef  = doc(db, "ligas", "lifhur");
       const lifhurSnap = await getDoc(lifhurRef);
-      if (!lifhurSnap.exists()) {
+      if (!esAdmin) {
+        // Solo el admin general prepara la liga base
+      } else if (!lifhurSnap.exists()) {
         // Crear doc base si no existe
         await setDoc(lifhurRef, {
           id: "lifhur", nombre: "LifHur", descripcion: "Liga de Fútbol Hurlingam",
@@ -45,7 +51,7 @@ export default function Ligas({ onSeleccionar }) {
         await updateDoc(lifhurRef, { configuracion: COLORES_DEFAULT });
       }
       const snap = await getDocs(collection(db, "ligas"));
-      setLigas(snap.docs.map(d => ({ docId: d.id, ...d.data() })));
+      setLigas(snap.docs.map(d => ({ docId: d.id, ...d.data() })).filter(l => tieneAlgo(permisosCtx, l.docId)));
     } catch (e) {
       setError("Error al cargar datos: " + e.message);
     } finally {
@@ -193,7 +199,7 @@ export default function Ligas({ onSeleccionar }) {
 
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
-      <HeaderAdmin titulo="Ligas" accionLabel="+ Liga" onAccion={abrirCrear} />
+      <HeaderAdmin titulo="Ligas" accionLabel={esAdmin ? "+ Liga" : null} onAccion={abrirCrear} />
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
         {error && !cargando && (
           <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: "12px 16px", color: "#dc2626", fontSize: 13 }}>
@@ -226,6 +232,7 @@ export default function Ligas({ onSeleccionar }) {
                       ))}
                     </div>
                   </div>
+                  {esAdmin && <>
                   <button
                     onClick={e => abrirEditar(e, liga)}
                     style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px", flexShrink: 0 }}
@@ -235,6 +242,7 @@ export default function Ligas({ onSeleccionar }) {
                     onClick={e => { e.stopPropagation(); setPendingDelete(liga); }}
                     style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}
                   >🗑</button>
+                  </>}
                   <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
                 </div>
               </Card>

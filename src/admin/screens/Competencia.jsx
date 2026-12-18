@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { collection, getDocs, addDoc, doc, updateDoc, setDoc, writeBatch } from "firebase/firestore";
+import { collection, getDocs, addDoc, doc, updateDoc, setDoc, writeBatch, query, where } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { usePuede } from "../permisos";
@@ -69,6 +69,11 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
   const [modalEditCat,     setModalEditCat]     = useState(null);
   const [editNombreCat,    setEditNombreCat]    = useState("");
 
+  // ── Jugadores (solo el resumen; la carga está en Gestión de Jugadores) ────
+  const puedeJugadores = puede(liga.docId, "jugadores");
+  const [jugadores,        setJugadores]        = useState(null);
+  const [errorJ,           setErrorJ]           = useState("");
+
   // ── Loaders ───────────────────────────────────────────────────────────────
   async function cargarZonas() {
     setCargandoZ(true);
@@ -113,11 +118,29 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
     }
   }
 
+  async function cargarJugadores() {
+    setErrorJ("");
+    try {
+      const [jug, cl, ca] = await Promise.all([
+        getDocs(query(collection(ligaRef, "jugadores"), where("competenciaId", "==", competencia.docId))),
+        clubes.length ? null : getDocs(clubesCol),
+        categorias.length ? null : getDocs(catsCol),
+      ]);
+      if (cl) setClubes(cl.docs.map(d => ({ docId: d.id, ...d.data() })).sort((a, b) => a.nombre.localeCompare(b.nombre)));
+      if (ca) setCategorias(ca.docs.map(d => ({ docId: d.id, ...d.data() })).sort((a, b) => (a.orden ?? 9999) - (b.orden ?? 9999)));
+      setJugadores(jug.docs.map(d => d.data()));
+    } catch (e) {
+      setErrorJ("Error al cargar jugadores: " + e.message);
+      setJugadores([]);
+    }
+  }
+
   useEffect(() => { cargarZonas(); }, []);
 
   useEffect(() => {
     if (tab === "clubes"    && clubes.length === 0    && !cargandoC)   cargarClubes();
     if (tab === "categorias" && categorias.length === 0 && !cargandoCat) cargarCategorias();
+    if (tab === "jugadores"  && jugadores === null) cargarJugadores();
   }, [tab]);
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -134,6 +157,17 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
     setZonas(nuevas);
     const batch = writeBatch(db);
     nuevas.forEach((z, i) => batch.update(doc(zonasCol, z.docId), { orden: i }));
+    await batch.commit();
+  }
+
+  async function reordenarCategoria(idx, dir) {
+    const t = idx + dir;
+    if (t < 0 || t >= categorias.length) return;
+    const nuevas = [...categorias];
+    [nuevas[idx], nuevas[t]] = [nuevas[t], nuevas[idx]];
+    setCategorias(nuevas);
+    const batch = writeBatch(db);
+    nuevas.forEach((c, i) => batch.update(doc(catsCol, c.docId), { orden: i }));
     await batch.commit();
   }
 
@@ -252,7 +286,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
       {/* Tab bar */}
       <div style={{ background: "#fff", borderBottom: "1px solid #dcfce7", overflowX: "auto" }}>
         <div style={{ display: "flex", maxWidth: 600, margin: "0 auto", padding: "0 8px" }}>
-          {[["zonas", "Zonas"], ["clubes", "Clubes"], ["categorias", "Categorías"]].map(([id, label]) => (
+          {[["zonas", "Zonas"], ["clubes", "Clubes"], ["categorias", "Categorías"], ...(puedeJugadores ? [["jugadores", "Jugadores"]] : [])].map(([id, label]) => (
             <button key={id} onClick={() => setTab(id)}
               style={{ padding: "10px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 13, fontWeight: tab === id ? 700 : 500, color: tab === id ? "#1a3a2a" : "#6b7280", borderBottom: tab === id ? "2px solid #4ade80" : "2px solid transparent", whiteSpace: "nowrap" }}>
               {label}
@@ -266,16 +300,6 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         {/* ── ZONAS ── */}
         {tab === "zonas" && (
           <>
-            {/* Jugadores */}
-            {puede(liga.docId, "jugadores") && <div onClick={onIrAJugadores} style={{ background: "#fff", borderRadius: 14, border: "1px solid #dcfce7", boxShadow: "0 1px 6px rgba(0,0,0,0.06)", padding: "13px 16px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
-              <div style={{ width: 42, height: 42, borderRadius: 12, background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>👥</div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>Gestión de Jugadores</div>
-                <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>Carga masiva, manual y duplicados</div>
-              </div>
-              <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
-            </div>}
-
             {puedeArmar && <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button onClick={() => { setModalZona(true); setNombreZona(""); setErrorZ(""); }}
                 style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
@@ -334,6 +358,24 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
           </>
         )}
 
+        {/* ── JUGADORES ── */}
+        {tab === "jugadores" && (
+          <>
+            <div onClick={onIrAJugadores} style={{ background: "#1a3a2a", borderRadius: 14, padding: "13px 16px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
+              <div style={{ fontSize: 22 }}>👥</div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, color: "#4ade80" }}>Cargar y editar jugadores</div>
+                <div style={{ fontSize: 12, color: "#bbf7d0", marginTop: 2 }}>Carga masiva con Excel, manual y duplicados</div>
+              </div>
+              <span style={{ fontSize: 18, color: "#4ade80" }}>›</span>
+            </div>
+            {errorJ && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorJ}</div>}
+            {jugadores === null ? <Spinner /> : jugadores.length === 0 ? (
+              <EmptyState emoji="👥" titulo="Sin jugadores" descripcion="Todavía no hay jugadores cargados en esta competencia" />
+            ) : <ResumenJugadores jugadores={jugadores} clubes={clubes} categorias={categorias} />}
+          </>
+        )}
+
         {/* ── CATEGORÍAS ── */}
         {tab === "categorias" && (
           <>
@@ -346,9 +388,12 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
             {errorCat && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorCat}</div>}
             {cargandoCat ? <Spinner /> : categorias.length === 0 ? (
               <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá las categorías de esta competencia" />
-            ) : categorias.map(cat => (
+            ) : categorias.map((cat, idx) => (
               <Card key={cat.docId}>
                 <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
+                  {puedeArmar && <Flechas
+                    onSubir={idx > 0 ? () => reordenarCategoria(idx, -1) : null}
+                    onBajar={idx < categorias.length - 1 ? () => reordenarCategoria(idx, 1) : null} />}
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
                   {puedeArmar && <>
                   <button onClick={() => { setModalEditCat(cat); setEditNombreCat(cat.nombre); setErrorCat(""); }}
@@ -512,6 +557,13 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
 function ZonaCard({ zona, editable, onSeleccionar, onEliminar, onEditar, onSubir, onBajar }) {
   const tipoLabel          = TIPO_LABEL[zona.tipo]                        || "";
   const participantesLabel = PARTICIPANTES_LABEL[zona.tipoParticipantes] || "";
+  const nClubes = (zona.clubesParticipantes || []).length;
+  const nCats   = (zona.categoriasParticipantes || []).length;
+  const deQue   = zona.tipoParticipantes === "equipos" ? ["equipo", "equipos"] : ["club", "clubes"];
+  const cuenta  = [
+    `${nClubes} ${nClubes === 1 ? deQue[0] : deQue[1]}`,
+    ...(zona.tipoParticipantes === "equipos" ? [] : [`${nCats} categoría${nCats === 1 ? "" : "s"}`]),
+  ].join(" · ");
 
   return (
     <div
@@ -519,19 +571,17 @@ function ZonaCard({ zona, editable, onSeleccionar, onEliminar, onEditar, onSubir
       style={{ background: "#fff", borderRadius: 14, border: "1px solid #dcfce7", boxShadow: "0 1px 6px rgba(0,0,0,0.06)", overflow: "hidden", cursor: "pointer" }}
     >
       <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-        {editable && <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
-          <button onClick={e => { e.stopPropagation(); onSubir?.(); }}
-            disabled={!onSubir}
-            style={{ background: "none", border: "none", cursor: onSubir ? "pointer" : "default", color: onSubir ? "#6b7280" : "#d1fae5", fontSize: 13, padding: "1px 4px", lineHeight: 1 }}>▲</button>
-          <button onClick={e => { e.stopPropagation(); onBajar?.(); }}
-            disabled={!onBajar}
-            style={{ background: "none", border: "none", cursor: onBajar ? "pointer" : "default", color: onBajar ? "#6b7280" : "#d1fae5", fontSize: 13, padding: "1px 4px", lineHeight: 1 }}>▼</button>
-        </div>}
+        {editable && <Flechas onSubir={onSubir} onBajar={onBajar} />}
         <div style={{ width: 42, height: 42, borderRadius: 12, background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>🗂</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{zona.nombre}</div>
-          {tipoLabel && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{tipoLabel}</div>}
-          {participantesLabel && <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 1 }}>{participantesLabel}</div>}
+          {(tipoLabel || participantesLabel) && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{[tipoLabel, participantesLabel].filter(Boolean).join(" · ")}</div>}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11, color: "#374151" }}>{cuenta}</span>
+            <span style={{ fontSize: 10, fontWeight: 700, borderRadius: 20, padding: "2px 8px", background: zona.publicado ? "#dcfce7" : "#f3f4f6", color: zona.publicado ? "#166534" : "#6b7280" }}>
+              {zona.publicado ? "Fixture publicado" : "Sin fixture publicado"}
+            </span>
+          </div>
         </div>
         {editable && <>
         <button onClick={e => { e.stopPropagation(); onEditar(zona); }}
@@ -542,6 +592,56 @@ function ZonaCard({ zona, editable, onSeleccionar, onEliminar, onEditar, onSubir
         <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
       </div>
     </div>
+  );
+}
+
+function Flechas({ onSubir, onBajar }) {
+  const estilo = activo => ({ background: "none", border: "none", cursor: activo ? "pointer" : "default", color: activo ? "#6b7280" : "#d1fae5", fontSize: 13, padding: "1px 4px", lineHeight: 1 });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
+      <button onClick={e => { e.stopPropagation(); onSubir?.(); }} disabled={!onSubir} title="Subir" style={estilo(onSubir)}>▲</button>
+      <button onClick={e => { e.stopPropagation(); onBajar?.(); }} disabled={!onBajar} title="Bajar" style={estilo(onBajar)}>▼</button>
+    </div>
+  );
+}
+
+// Cuántos jugadores hay por club y categoría (los de un club o categoría que ya no existe van aparte)
+function ResumenJugadores({ jugadores, clubes, categorias }) {
+  const cats = categorias.filter(c => jugadores.some(j => j.categoriaId === c.docId));
+  const filas = clubes.map(cl => ({ club: cl, porCat: cats.map(c => jugadores.filter(j => j.clubId === cl.docId && j.categoriaId === c.docId).length) }))
+    .filter(f => f.porCat.some(n => n > 0));
+  const ubicados = filas.reduce((s, f) => s + f.porCat.reduce((a, b) => a + b, 0), 0);
+  const sueltos = jugadores.length - ubicados;
+  const celda = { padding: "7px 6px", textAlign: "center", fontSize: 12, borderTop: "1px solid #f0fdf4" };
+  return (
+    <>
+      <SeccionLabel>{jugadores.length} jugador{jugadores.length === 1 ? "" : "es"} cargado{jugadores.length === 1 ? "" : "s"}</SeccionLabel>
+      <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #dcfce7", overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead>
+            <tr>
+              <th style={{ ...celda, textAlign: "left", color: "#6b7280", fontWeight: 600, borderTop: "none" }}>Club</th>
+              {cats.map(c => <th key={c.docId} style={{ ...celda, color: "#6b7280", fontWeight: 600, borderTop: "none", whiteSpace: "nowrap" }}>{c.nombre}</th>)}
+              <th style={{ ...celda, color: "#111827", fontWeight: 700, borderTop: "none" }}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map(f => (
+              <tr key={f.club.docId}>
+                <td style={{ ...celda, textAlign: "left", fontWeight: 600, color: "#111827" }}>{f.club.nombre}</td>
+                {f.porCat.map((n, i) => <td key={cats[i].docId} style={{ ...celda, color: n ? "#111827" : "#d1d5db" }}>{n || "–"}</td>)}
+                <td style={{ ...celda, fontWeight: 700 }}>{f.porCat.reduce((a, b) => a + b, 0)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {sueltos > 0 && (
+        <div style={{ fontSize: 12, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "9px 12px" }}>
+          {sueltos} jugador{sueltos === 1 ? "" : "es"} con un club o categoría que ya no está en esta competencia. Revisalos en "Cargar y editar jugadores".
+        </div>
+      )}
+    </>
   );
 }
 

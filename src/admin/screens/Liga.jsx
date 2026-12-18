@@ -101,14 +101,14 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
       <HeaderAdmin titulo={liga.nombre} subtitulo="Temporadas" onBack={onBack} accionLabel={puedeArmar ? "+ Temporada" : null} onAccion={() => { setModal(true); setError(""); }} />
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
+      <div className="admin-ancho" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
         {error && !cargando && (
           <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: "12px 16px", color: "#dc2626", fontSize: 13 }}>
             {error}
             <button onClick={cargar} style={{ marginLeft: 10, textDecoration: "underline", background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 13 }}>Reintentar</button>
           </div>
         )}
-        {puede(liga.docId, "usuarios") && (
+        {puede(liga.docId, "usuarios") && <div className="admin-grilla">
           <Card onClick={onIrAUsuarios}>
             <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 20 }}>👥</span>
@@ -119,8 +119,6 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
               <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
             </div>
           </Card>
-        )}
-        {puede(liga.docId, "usuarios") && (
           <Card onClick={onIrARegistro}>
             <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 20 }}>🕓</span>
@@ -131,7 +129,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
               <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
             </div>
           </Card>
-        )}
+        </div>}
         {cargando ? <Spinner /> : temporadas.length === 0 && !error ? (
           <EmptyState emoji="📅" titulo="Sin temporadas" descripcion="Creá la primera temporada" />
         ) : (
@@ -139,6 +137,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
             {activas.length > 0 && (
               <>
                 <SeccionLabel>Activas</SeccionLabel>
+                <div className="admin-grilla">
                 {activas.map(t => {
                   const idx = temporadas.indexOf(t);
                   return (
@@ -155,11 +154,13 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
                     />
                   );
                 })}
+                </div>
               </>
             )}
             {inactivas.length > 0 && (
               <>
                 <SeccionLabel>Inactivas</SeccionLabel>
+                <div className="admin-grilla">
                 {inactivas.map(t => {
                   const idx = temporadas.indexOf(t);
                   return (
@@ -176,6 +177,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
                     />
                   );
                 })}
+                </div>
               </>
             )}
           </>

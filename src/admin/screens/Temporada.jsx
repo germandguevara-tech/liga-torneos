@@ -137,7 +137,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
         accionLabel={puedeCrear ? "+ Competencia" : null}
         onAccion={abrirCrear}
       />
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
+      <div className="admin-ancho" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
         {error && !cargando && (
           <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: "12px 16px", color: "#dc2626", fontSize: 13 }}>
             {error}
@@ -149,6 +149,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
         ) : (
           <>
             <SeccionLabel>Competencias</SeccionLabel>
+            <div className="admin-grilla">
             {competencias.map(comp => (
               <Card key={comp.docId} onClick={() => onSeleccionarCompetencia(comp)}>
                 <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 14 }}>
@@ -177,6 +178,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
                 </div>
               </Card>
             ))}
+            </div>
           </>
         )}
       </div>

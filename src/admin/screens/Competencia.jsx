@@ -285,7 +285,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
 
       {/* Tab bar */}
       <div style={{ background: "#fff", borderBottom: "1px solid #dcfce7", overflowX: "auto" }}>
-        <div style={{ display: "flex", maxWidth: 600, margin: "0 auto", padding: "0 8px" }}>
+        <div className="admin-ancho" style={{ display: "flex", padding: "0 8px" }}>
           {[["zonas", "Zonas"], ["clubes", "Clubes"], ["categorias", "Categorías"], ...(puedeJugadores ? [["jugadores", "Jugadores"]] : [])].map(([id, label]) => (
             <button key={id} onClick={() => setTab(id)}
               style={{ padding: "10px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 13, fontWeight: tab === id ? 700 : 500, color: tab === id ? "#1a3a2a" : "#6b7280", borderBottom: tab === id ? "2px solid #4ade80" : "2px solid transparent", whiteSpace: "nowrap" }}>
@@ -295,7 +295,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         </div>
       </div>
 
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
+      <div className="admin-ancho" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
 
         {/* ── ZONAS ── */}
         {tab === "zonas" && (
@@ -317,6 +317,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
             ) : (
               <>
                 <SeccionLabel>Zonas</SeccionLabel>
+                <div className="admin-grilla">
                 {zonas.map((zona, idx) => (
                   <ZonaCard key={zona.docId} zona={zona} editable={puedeArmar} onSeleccionar={onSeleccionarZona} onEliminar={setPendingDelZona}
                     onEditar={z => { setModalEditZona(z); setEditNombreZona(z.nombre); }}
@@ -324,6 +325,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
                     onBajar={idx < zonas.length - 1 ? () => reordenarZona(idx, 1) : null}
                   />
                 ))}
+                </div>
               </>
             )}
           </>
@@ -341,7 +343,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
             {errorC && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorC}</div>}
             {cargandoC ? <Spinner /> : clubes.length === 0 ? (
               <EmptyState emoji="🏟" titulo="Sin clubes" descripcion="Agregá los clubes de esta competencia" />
-            ) : clubes.map(club => (
+            ) : <div className="admin-grilla">{clubes.map(club => (
               <Card key={club.docId}>
                 <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 12 }}>
                   <LogoClub club={club} size={40} />
@@ -354,7 +356,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
                   </>}
                 </div>
               </Card>
-            ))}
+            ))}</div>}
           </>
         )}
 
@@ -388,7 +390,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
             {errorCat && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorCat}</div>}
             {cargandoCat ? <Spinner /> : categorias.length === 0 ? (
               <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá las categorías de esta competencia" />
-            ) : categorias.map((cat, idx) => (
+            ) : <div className="admin-grilla">{categorias.map((cat, idx) => (
               <Card key={cat.docId}>
                 <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                   {puedeArmar && <Flechas
@@ -403,7 +405,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
                   </>}
                 </div>
               </Card>
-            ))}
+            ))}</div>}
           </>
         )}
       </div>
@@ -557,12 +559,16 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
 function ZonaCard({ zona, editable, onSeleccionar, onEliminar, onEditar, onSubir, onBajar }) {
   const tipoLabel          = TIPO_LABEL[zona.tipo]                        || "";
   const participantesLabel = PARTICIPANTES_LABEL[zona.tipoParticipantes] || "";
-  const nClubes = (zona.clubesParticipantes || []).length;
+  // En las copas por clubes, los clubes están en los grupos
+  const nClubes = zona.tipo === "copa_club"
+    ? new Set((zona.grupos || []).flatMap(g => g.clubes || [])).size
+    : (zona.clubesParticipantes || []).length;
   const nCats   = (zona.categoriasParticipantes || []).length;
   const deQue   = zona.tipoParticipantes === "equipos" ? ["equipo", "equipos"] : ["club", "clubes"];
+  // Sin elegidos en Participantes, la zona usa todos los de la competencia
   const cuenta  = [
-    `${nClubes} ${nClubes === 1 ? deQue[0] : deQue[1]}`,
-    ...(zona.tipoParticipantes === "equipos" ? [] : [`${nCats} categoría${nCats === 1 ? "" : "s"}`]),
+    nClubes ? `${nClubes} ${nClubes === 1 ? deQue[0] : deQue[1]}` : `Todos los ${deQue[1]}`,
+    ...(zona.tipoParticipantes === "equipos" ? [] : [nCats ? `${nCats} categoría${nCats === 1 ? "" : "s"}` : "todas las categorías"]),
   ].join(" · ");
 
   return (

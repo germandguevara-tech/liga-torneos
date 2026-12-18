@@ -79,7 +79,7 @@ export default function RegistroLiga({ liga, onBack }) {
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
       <HeaderAdmin titulo="Registro de cambios" subtitulo={liga.nombre} onBack={onBack} />
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 700, margin: "0 auto" }}>
+      <div className="admin-ancho" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.5 }}>
           Quién cargó o cambió cada cosa, y cuándo. Se guarda un año.
         </div>

@@ -195,7 +195,7 @@ export default function Ligas({ onSeleccionar }) {
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
       <HeaderAdmin titulo="Ligas" accionLabel={esAdmin ? "+ Liga" : null} onAccion={abrirCrear} />
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
+      <div className="admin-ancho" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
         {error && !cargando && (
           <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: "12px 16px", color: "#dc2626", fontSize: 13 }}>
             {error}
@@ -207,6 +207,7 @@ export default function Ligas({ onSeleccionar }) {
         ) : (
           <>
             <SeccionLabel>Ligas registradas</SeccionLabel>
+            <div className="admin-grilla">
             {ligas.map(liga => (
               <Card key={liga.docId} onClick={() => onSeleccionar(liga)}>
                 <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 14 }}>
@@ -242,6 +243,7 @@ export default function Ligas({ onSeleccionar }) {
                 </div>
               </Card>
             ))}
+            </div>
           </>
         )}
       </div>

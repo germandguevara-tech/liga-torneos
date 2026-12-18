@@ -11,6 +11,7 @@ import JugadoresAdmin from "./screens/JugadoresAdmin";
 import UsuariosLiga from "./screens/UsuariosLiga";
 import RegistroLiga from "./screens/RegistroLiga";
 import CopiarTemporada from "./screens/CopiarTemporada";
+import "./admin.css";
 import { usePermisos } from "./permisos";
 
 export default function PanelAdmin() {
@@ -127,7 +128,7 @@ export default function PanelAdmin() {
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
       <div style={{ background: "#1a3a2a", padding: "12px 16px" }}>
-        <div style={{ maxWidth: 600, margin: "0 auto", display: "flex", alignItems: "center", gap: 12 }}>
+        <div className="admin-ancho" style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ width: 32, height: 32, borderRadius: 8, overflow: "hidden", flexShrink: 0 }}>
             <img src="/icon-192.png" alt="LifHur" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           </div>

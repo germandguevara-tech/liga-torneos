@@ -63,7 +63,7 @@ export default function UsuariosLiga({ liga, onBack }) {
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
       <HeaderAdmin titulo="Usuarios" subtitulo={liga.nombre} onBack={onBack} accionLabel="+ Usuario" onAccion={() => setModal({ tipo: "crear" })} />
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
+      <div className="admin-ancho" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.5 }}>
           Cada usuario entra al panel (<b>{window.location.host}/admin</b>) con su usuario y contraseña,
           y solo ve y carga lo que le permitís en esta liga.
@@ -93,7 +93,7 @@ export default function UsuariosLiga({ liga, onBack }) {
 
         {cargando ? <Spinner /> : usuarios.length === 0 && !error ? (
           <EmptyState emoji="👥" titulo="Sin usuarios" descripcion="Creá un usuario para delegar la carga de resultados, goleadores, tarjetas..." />
-        ) : usuarios.map(u => {
+        ) : <div className="admin-grilla">{usuarios.map(u => {
           const otras = Object.keys(u.permisos).filter(l => l !== liga.docId);
           return (
             <Card key={u.uid}>
@@ -123,7 +123,7 @@ export default function UsuariosLiga({ liga, onBack }) {
               </div>
             </Card>
           );
-        })}
+        })}</div>}
       </div>
 
       {modal?.tipo === "crear" && (

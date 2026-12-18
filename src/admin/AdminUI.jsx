@@ -5,7 +5,7 @@ export const sombra = "0 1px 6px rgba(0,0,0,0.06)";
 export function HeaderAdmin({ titulo, subtitulo, onBack, accionLabel, onAccion }) {
   return (
     <div style={{ background: V, padding: "14px 16px", position: "sticky", top: 0, zIndex: 10 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div className="admin-ancho" style={{ display: "flex", alignItems: "center", gap: 10 }}>
         {onBack && (
           <button onClick={onBack} style={{ background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.2)", color: "#bbf7d0", borderRadius: 8, padding: "5px 10px", cursor: "pointer", fontSize: 14, lineHeight: 1, flexShrink: 0 }}>←</button>
         )}

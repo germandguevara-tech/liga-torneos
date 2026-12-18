@@ -1,0 +1,15 @@
+/* Panel admin: en el celular todo en una columna (como siempre); en la compu se usa
+   el ancho de la pantalla y las listas de tarjetas se acomodan en columnas. */
+.admin-ancho { max-width: 600px; margin-left: auto; margin-right: auto; }
+.admin-grilla { display: flex; flex-direction: column; gap: 10px; }
+
+@media (min-width: 900px) {
+  .admin-ancho { max-width: 1240px; }
+  .admin-grilla {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 12px;
+    align-items: stretch;
+  }
+  .admin-grilla > * { height: 100%; box-sizing: border-box; }
+}

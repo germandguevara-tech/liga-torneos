@@ -6,7 +6,7 @@ import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, Inpu
 
 const ANIO_ACTUAL = new Date().getFullYear();
 
-export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuarios, onIrARegistro }) {
+export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuarios, onIrARegistro, onCopiarTemporada }) {
   const puede = usePuede();
   // Temporadas: solo quien arma y no está limitado a ciertas competencias
   const { todaLaLiga } = useAlcance();
@@ -196,7 +196,14 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
             <InputAdmin placeholder="Apertura 2025" value={form.nombre} onChange={e => setForm(f => ({ ...f, nombre: e.target.value }))} onKeyDown={e => e.key === "Enter" && crear()} />
           </Campo>
           {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
-          <BtnPrimary onClick={crear} disabled={guardando} fullWidth>{guardando ? "Creando..." : "Crear Temporada"}</BtnPrimary>
+          <BtnPrimary onClick={crear} disabled={guardando} fullWidth>{guardando ? "Creando..." : "Crear Temporada vacía"}</BtnPrimary>
+          {temporadas.length > 0 && (
+            <button onClick={() => { setModal(false); onCopiarTemporada(); }}
+              style={{ width: "100%", background: "#fff", border: "1px solid #86efac", borderRadius: 12, padding: "11px", cursor: "pointer", fontSize: 13, fontWeight: 700, color: "#166534" }}>
+              📋 Copiar de otra temporada
+              <div style={{ fontSize: 11, fontWeight: 400, color: "#6b7280", marginTop: 2 }}>Competencias, clubes, categorías y, si querés, zonas y jugadores</div>
+            </button>
+          )}
         </Modal>
       )}
 

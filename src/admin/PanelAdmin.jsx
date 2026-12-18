@@ -10,6 +10,7 @@ import ZonaAdmin from "./screens/ZonaAdmin";
 import JugadoresAdmin from "./screens/JugadoresAdmin";
 import UsuariosLiga from "./screens/UsuariosLiga";
 import RegistroLiga from "./screens/RegistroLiga";
+import CopiarTemporada from "./screens/CopiarTemporada";
 import { usePermisos } from "./permisos";
 
 export default function PanelAdmin() {
@@ -48,6 +49,10 @@ export default function PanelAdmin() {
 
   function irAJugadores() {
     setPantalla("jugadores");
+  }
+
+  if (pantalla === "copiarTemporada") {
+    return <CopiarTemporada liga={ligaSeleccionada} onBack={() => setPantalla("liga")} onListo={irATemporada} />;
   }
 
   if (pantalla === "registro") {
@@ -112,6 +117,7 @@ export default function PanelAdmin() {
         onBack={() => setPantalla("ligas")}
         onSeleccionarTemporada={irATemporada}
         onIrARegistro={() => setPantalla("registro")}
+        onCopiarTemporada={() => setPantalla("copiarTemporada")}
         onIrAUsuarios={() => setPantalla("usuarios")}
       />
     );

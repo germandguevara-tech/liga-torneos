@@ -5,6 +5,7 @@ import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, Inpu
 import FixtureAdmin    from "./FixtureAdmin";
 import FixtureCopaClub from "./FixtureCopaClub";
 import BracketAdmin   from "./BracketAdmin";
+import ReconstruirResumen from "../ReconstruirResumen";
 import { exportarTablasExcel, exportarFechaExcel } from "../utils/exportarExcel";
 
 const CRITERIOS_DEFAULT = [
@@ -218,6 +219,7 @@ export default function ZonaAdmin({ liga, temporada, competencia, zona, onBack }
             publicado={zonaPublicada}
           />
         )}
+        {tab === "config" && <ReconstruirResumen zonaRef={zonaRef} compRef={compRef} />}
         {tab === "participantes" && config.tipo === "copa_club" && (
           <TabParticipantesCopaClub
             clubes={clubes}

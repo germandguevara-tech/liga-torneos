@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, createContext, useContext } from "react";
 import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
+import { leerPartidosCategoria } from "./partidosResumen";
 
 const LIGA_ID = import.meta.env.VITE_LIGA_ID || "lifhur";
 const CFG_DEFAULT = { nombre: "LifHur", color: "#1a3a2a", acento: "#4ade80", suave: "#f0fdf4", logoUrl: null };
@@ -1107,9 +1108,8 @@ function TabFixtureCopaClub({ zonaRef, grupos, clubes, categorias, onVerPartido 
   async function cargarPartidos() {
     setCargando(true);
     try {
-      const pCol = collection(doc(collection(zonaRef, "categorias"), catSelId), "partidos");
-      const snap = await getDocs(query(collection(doc(collection(zonaRef, "categorias"), catSelId), "partidos"), where("grupoId", "==", grupoSelId)));
-      const items = snap.docs.map(d => ({ docId: d.id, ...d.data() })).sort((a, b) => a.jornada - b.jornada);
+      const todos = await leerPartidosCategoria(zonaRef, catSelId);
+      const items = todos.filter(p => p.grupoId === grupoSelId).sort((a, b) => a.jornada - b.jornada);
       setPartidos(items);
     } finally {
       setCargando(false);
@@ -1209,19 +1209,18 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias }) {
         const catIds = zona.tablaGeneralCategorias || [];
         const results = await Promise.all(
           catIds.map(catId =>
-            getDocs(collection(doc(collection(zonaRef, "categorias"), catId), "partidos"))
-              .then(snap => snap.docs.map(d => ({ docId: d.id, ...d.data() })))
+            leerPartidosCategoria(zonaRef, catId)
           )
         );
         setPartidos(results.flat());
         setSanciones(zona.tablaGeneralSanciones || []);
       } else {
         const catRef = doc(collection(zonaRef, "categorias"), selId);
-        const [pSnap, catSnap] = await Promise.all([
-          getDocs(collection(catRef, "partidos")),
-          getDoc(catRef),
-        ]);
-        setPartidos(pSnap.docs.map(d => ({ docId: d.id, ...d.data() })));
+        const [lista, catSnap] = await Promise.all([
+            leerPartidosCategoria(zonaRef, catRef.id),
+            getDoc(catRef),
+          ]);
+          setPartidos(lista);
         setSanciones(catSnap.data()?.sanciones || []);
       }
     } finally {
@@ -1329,8 +1328,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
           const catIds = zona.tablaGeneralCategorias || [];
           const results = await Promise.all(
             catIds.map(catId =>
-              getDocs(collection(doc(collection(zonaRef, "categorias"), catId), "partidos"))
-                .then(snap => snap.docs.map(d => ({ docId: d.id, ...d.data() })))
+              leerPartidosCategoria(zonaRef, catId)
             )
           );
           setPartidos(results.flat());
@@ -1341,10 +1339,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
             zonaIds.flatMap(zId =>
               categorias.map(cat => {
                 const zRef   = doc(collection(compRef, "zonas"), zId);
-                const catRef = doc(collection(zRef, "categorias"), cat.docId);
-                return getDocs(collection(catRef, "partidos"))
-                  .then(snap => snap.docs.map(d => ({ docId: d.id, ...d.data() })))
-                  .catch(() => []);
+                return leerPartidosCategoria(zRef, cat.docId).catch(() => []);
               })
             )
           );
@@ -1352,11 +1347,11 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
           setSanciones(zona.tablaAcumuladaSanciones || []);
         } else {
           const catRef = doc(collection(zonaRef, "categorias"), catSel);
-          const [pSnap, catSnap] = await Promise.all([
-            getDocs(collection(catRef, "partidos")),
+          const [lista, catSnap] = await Promise.all([
+            leerPartidosCategoria(zonaRef, catRef.id),
             getDoc(catRef),
           ]);
-          setPartidos(pSnap.docs.map(d => ({ docId: d.id, ...d.data() })));
+          setPartidos(lista);
           setSanciones(catSnap.data()?.sanciones || []);
         }
       } finally {

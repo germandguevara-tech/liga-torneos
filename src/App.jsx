@@ -2,8 +2,12 @@ import { useState, useEffect, useMemo, createContext, useContext } from "react";
 import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
 import { leerPartidosCategoria } from "./partidosResumen";
+import { aplicarCabecera } from "./ligaActual";
 
-const LIGA_ID = import.meta.env.VITE_LIGA_ID || "lifhur";
+// Liga que muestra la app: la fija main.jsx antes de mostrarla, según el dominio (ver ligaActual.js)
+let LIGA_ID = import.meta.env.VITE_LIGA_ID || "lifhur";
+// eslint-disable-next-line react-refresh/only-export-components
+export function fijarLiga(id) { LIGA_ID = id; }
 const CFG_DEFAULT = { nombre: "LifHur", color: "#1a3a2a", acento: "#4ade80", suave: "#f0fdf4", logoUrl: null };
 const CfgCtx = createContext(CFG_DEFAULT);
 const sombra = "0 1px 6px rgba(0,0,0,0.06)";
@@ -1929,7 +1933,11 @@ function UpdateBanner() {
 
 // ── App principal ─────────────────────────────────────────────────────────────
 export default function App() {
-  const [cfg,          setCfg]          = useState(CFG_DEFAULT);
+  // Colores: los que mandó el servidor o los de la última visita, para que no parpadee
+  const [cfg,          setCfg]          = useState(() => {
+    if (window.__LIGA__?.id === LIGA_ID && window.__LIGA__.cfg) return window.__LIGA__.cfg;
+    try { return JSON.parse(localStorage.getItem(`${LIGA_ID}-cfg`)) || CFG_DEFAULT; } catch { return CFG_DEFAULT; }
+  });
   const [pantalla,     setPantalla]     = useState("competencias");
   const [temporadas,   setTemporadas]   = useState([]);   // activas (para selección)
   const [tempSel,      setTempSel]      = useState(null);
@@ -1951,13 +1959,18 @@ export default function App() {
         if (ligaSnap.exists()) {
           const d    = ligaSnap.data();
           const conf = d.configuracion || {};
-          setCfg({
+          const nuevo = {
             nombre:  conf.nombre         || d.nombre  || CFG_DEFAULT.nombre,
             color:   conf.colorPrincipal              || CFG_DEFAULT.color,
             acento:  conf.colorAcento                 || CFG_DEFAULT.acento,
             suave:   conf.colorFondo                  || CFG_DEFAULT.suave,
             logoUrl: conf.logoUrl        || d.logoUrl || null,
-          });
+          };
+          setCfg(nuevo);
+          localStorage.setItem(`${LIGA_ID}-cfg`, JSON.stringify(nuevo));
+          // Pestaña del navegador: los mismos datos que usa api/pagina.js en Vercel
+          const sitio = d.sitio || {};
+          aplicarCabecera({ nombre: sitio.nombreCorto || conf.nombre || d.nombre, color: conf.colorPrincipal, logoUrl: nuevo.logoUrl });
         }
 
         // Solo temporadas activas

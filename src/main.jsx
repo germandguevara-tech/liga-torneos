@@ -2,7 +2,8 @@ import { StrictMode, Component, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import './index.css'
-import App from './App.jsx'
+import App, { fijarLiga } from './App.jsx'
+import { resolverLiga } from './ligaActual.js'
 import LoginAdmin from './admin/LoginAdmin.jsx'
 import PanelAdmin from './admin/PanelAdmin.jsx'
 import RutaProtegida from './admin/RutaProtegida.jsx'
@@ -39,7 +40,8 @@ function RouteTracker() {
   return null;
 }
 
-createRoot(document.getElementById('root')).render(
+// Primero se sabe qué liga mostrar (por el dominio), después se muestra la app
+resolverLiga().then(fijarLiga).finally(() => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary>
       <BrowserRouter>
@@ -53,4 +55,4 @@ createRoot(document.getElementById('root')).render(
       </BrowserRouter>
     </ErrorBoundary>
   </StrictMode>,
-)
+))

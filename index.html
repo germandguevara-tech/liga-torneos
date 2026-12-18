@@ -3,17 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>%VITE_LIGA_NOMBRE%</title>
+    <title>__LIGA_NOMBRE__</title>
 
     <!-- PWA -->
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="%VITE_LIGA_COLOR%" />
+    <meta name="theme-color" content="__LIGA_COLOR__" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="%VITE_LIGA_NOMBRE%" />
-    <link rel="apple-touch-icon" href="/icon-512.png" />
+    <meta name="apple-mobile-web-app-title" content="__LIGA_NOMBRE__" />
+    <link rel="apple-touch-icon" href="__LIGA_ICONO__" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+
+    <!-- Liga del dominio: la completa api/pagina.js en Vercel (null en desarrollo) -->
+    <script>window.__LIGA__ = null;</script>
 
     <!-- Google Analytics -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-R36HN8Q2YV"></script>

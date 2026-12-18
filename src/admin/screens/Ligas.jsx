@@ -6,6 +6,16 @@ import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, 
 
 const COLORES_DEFAULT = { colorPrincipal: "#1a3a2a", colorAcento: "#4ade80", colorFondo: "#f0fdf4" };
 
+// Sitio de la liga: los dominios que la muestran (un solo proyecto de Vercel sirve todas
+// las ligas y elige por el dominio, ver api/_liga.js) y su nombre al instalarla en el celular.
+// El color del celular es el Principal (header).
+const SITIO_VACIO = { dominios: "", nombreCorto: "" };
+function limpiarDominios(texto) {
+  return [...new Set(texto.split(/[\s,;]+/)
+    .map(d => d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, ""))
+    .filter(Boolean))];
+}
+
 export default function Ligas({ onSeleccionar }) {
   const [ligas,         setLigas]         = useState([]);
   const [cargando,      setCargando]      = useState(true);
@@ -47,7 +57,7 @@ export default function Ligas({ onSeleccionar }) {
 
   function abrirCrear() {
     setLigaEdit(null);
-    setForm({ id: "", nombre: "", descripcion: "", ...COLORES_DEFAULT });
+    setForm({ id: "", nombre: "", descripcion: "", ...COLORES_DEFAULT, ...SITIO_VACIO });
     setLogoFile(null);
     setLogoPreview(null);
     setError("");
@@ -65,6 +75,8 @@ export default function Ligas({ onSeleccionar }) {
       colorPrincipal: conf.colorPrincipal || COLORES_DEFAULT.colorPrincipal,
       colorAcento:    conf.colorAcento    || COLORES_DEFAULT.colorAcento,
       colorFondo:     conf.colorFondo     || COLORES_DEFAULT.colorFondo,
+      dominios:       (liga.sitio?.dominios || []).join(", "),
+      nombreCorto:    liga.sitio?.nombreCorto || "",
     });
     setLogoFile(null);
     setLogoPreview(liga.logoUrl || null);
@@ -93,9 +105,21 @@ export default function Ligas({ onSeleccionar }) {
     return getDownloadURL(storageRef);
   }
 
+  // Devuelve el objeto sitio, o un texto de error si un dominio ya es de otra liga
+  function armarSitio(idLiga) {
+    const dominios = limpiarDominios(form.dominios || "");
+    for (const d of dominios) {
+      const otra = ligas.find(l => l.docId !== idLiga && (l.sitio?.dominios || []).includes(d));
+      if (otra) return `El dominio ${d} ya es de la liga ${otra.nombre}`;
+    }
+    return { dominios, nombreCorto: (form.nombreCorto || "").trim() };
+  }
+
   async function crear() {
     if (!form.id.trim() || !form.nombre.trim()) { setError("ID y nombre son requeridos"); return; }
     const idLimpio = form.id.trim().toLowerCase().replace(/\s+/g, "-");
+    const sitio = armarSitio(idLimpio);
+    if (typeof sitio === "string") { setError(sitio); return; }
     setGuardando(true);
     try {
       const datos = {
@@ -108,6 +132,7 @@ export default function Ligas({ onSeleccionar }) {
           colorFondo:     form.colorFondo,
           nombre:         form.nombre.trim(),
         },
+        sitio,
         creadaEn: Date.now(),
       };
       await setDoc(doc(db, "ligas", idLimpio), datos);
@@ -128,6 +153,8 @@ export default function Ligas({ onSeleccionar }) {
 
   async function editar() {
     if (!form.nombre.trim()) { setError("El nombre es requerido"); return; }
+    const sitio = armarSitio(ligaEdit.docId);
+    if (typeof sitio === "string") { setError(sitio); return; }
     setGuardando(true);
     try {
       const existingLogoUrl = ligaEdit.configuracion?.logoUrl || ligaEdit.logoUrl || null;
@@ -142,6 +169,7 @@ export default function Ligas({ onSeleccionar }) {
         nombre:        form.nombre.trim(),
         descripcion:   form.descripcion.trim(),
         configuracion: conf,
+        sitio,
       };
       if (logoFile) {
         const logoUrl = await subirLogo(ligaEdit.docId);
@@ -294,6 +322,30 @@ export default function Ligas({ onSeleccionar }) {
             <div style={{ background: form.colorFondo, padding: "10px 14px", fontSize: 12, color: "#374151" }}>
               Vista previa de colores
             </div>
+          </div>
+
+          {/* Sitio */}
+          <SeccionLabel>Sitio</SeccionLabel>
+          <Campo label="Dominios (separados por coma)">
+            <InputAdmin
+              placeholder="lifhur.com"
+              value={form.dominios}
+              onChange={e => setForm(f => ({ ...f, dominios: e.target.value }))}
+            />
+          </Campo>
+          <div style={{ fontSize: 12, color: "#6b7280", marginTop: -4 }}>
+            La app muestra esta liga cuando se entra por estos dominios (con o sin www).
+            Para sumar una liga nueva: cargá acá su dominio y agregalo también en Vercel.
+          </div>
+          <Campo label="Nombre al instalarla en el celular">
+            <InputAdmin
+              placeholder={form.nombre || "LifHur"}
+              value={form.nombreCorto}
+              onChange={e => setForm(f => ({ ...f, nombreCorto: e.target.value }))}
+            />
+          </Campo>
+          <div style={{ fontSize: 12, color: "#6b7280", marginTop: -4 }}>
+            El color de la barra del celular es el Principal (header).
           </div>
 
           {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}

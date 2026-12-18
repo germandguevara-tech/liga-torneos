@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
-import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
+import { collection, getDocs, addDoc, doc, updateDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { usePuede, useAlcance } from "../permisos";
-import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import BorrarModal from "../BorrarModal";
+import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 export default function Temporada({ liga, temporada, onBack, onSeleccionarCompetencia }) {
   const puedeArmar = usePuede()(liga.docId, "armado");
@@ -127,12 +128,6 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
     setGuardando(false);
   }
 
-  async function confirmarEliminar() {
-    await deleteDoc(doc(compCol, pendingDelete.docId));
-    setPendingDelete(null);
-    await cargar();
-  }
-
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
       <HeaderAdmin
@@ -225,9 +220,10 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
       )}
 
       {pendingDelete && (
-        <ConfirmModal
-          mensaje={`Eliminás la competencia "${pendingDelete.nombre}".`}
-          onConfirmar={confirmarEliminar}
+        <BorrarModal
+          datos={{ tipo: "competencia", ligaId: liga.docId, temporadaId: temporada.docId, competenciaId: pendingDelete.docId }}
+          nombre={pendingDelete.nombre}
+          onBorrado={() => { setPendingDelete(null); cargar(); }}
           onCancelar={() => setPendingDelete(null)}
         />
       )}

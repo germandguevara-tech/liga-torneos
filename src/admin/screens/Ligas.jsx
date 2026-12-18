@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
-import { collection, getDocs, setDoc, getDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
+import { collection, getDocs, setDoc, getDoc, doc, updateDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { usePermisos, tieneAlgo } from "../permisos";
-import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import BorrarModal from "../BorrarModal";
+import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 const COLORES_DEFAULT = { colorPrincipal: "#1a3a2a", colorAcento: "#4ade80", colorFondo: "#f0fdf4" };
 
@@ -191,12 +192,6 @@ export default function Ligas({ onSeleccionar }) {
     setGuardando(false);
   }
 
-  async function confirmarEliminar() {
-    await deleteDoc(doc(db, "ligas", pendingDelete.docId));
-    setPendingDelete(null);
-    await cargar();
-  }
-
   return (
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
       <HeaderAdmin titulo="Ligas" accionLabel={esAdmin ? "+ Liga" : null} onAccion={abrirCrear} />
@@ -364,9 +359,10 @@ export default function Ligas({ onSeleccionar }) {
       )}
 
       {pendingDelete && (
-        <ConfirmModal
-          mensaje={`Eliminás la liga "${pendingDelete.nombre}". Esta acción no se puede deshacer.`}
-          onConfirmar={confirmarEliminar}
+        <BorrarModal
+          datos={{ tipo: "liga", ligaId: pendingDelete.docId }}
+          nombre={pendingDelete.nombre}
+          onBorrado={() => { setPendingDelete(null); cargar(); }}
           onCancelar={() => setPendingDelete(null)}
         />
       )}

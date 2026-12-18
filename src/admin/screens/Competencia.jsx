@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
-import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc, setDoc, writeBatch, query, where } from "firebase/firestore";
+import { collection, getDocs, addDoc, doc, updateDoc, setDoc, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { usePuede } from "../permisos";
-import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import BorrarModal from "../BorrarModal";
+import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 const TIPO_LABEL = {
   liga:       "Liga",
@@ -154,12 +155,6 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
     setGuardandoZ(false);
   }
 
-  async function confirmarEliminarZona() {
-    await deleteDoc(doc(zonasCol, pendingDelZona.docId));
-    setPendingDelZona(null);
-    await cargarZonas();
-  }
-
   async function editarZona() {
     if (!editNombreZona.trim()) return;
     if (zonas.some(z => z.docId !== modalEditZona.docId && normNombre(z.nombre) === normNombre(editNombreZona))) {
@@ -222,47 +217,6 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
     await cargarClubes();
   }
 
-  async function eliminarClub() {
-    const club = pendingDelClub;
-    setPendingDelClub(null);
-    // Verificar jugadores
-    try {
-      const jugSnap = await getDocs(query(
-        collection(ligaRef, "jugadores"),
-        where("clubId", "==", club.docId),
-        where("competenciaId", "==", competencia.docId)
-      ));
-      if (!jugSnap.empty) {
-        setErrorC(`No se puede eliminar: "${club.nombre}" tiene ${jugSnap.size} jugador${jugSnap.size !== 1 ? "es" : ""} asignado${jugSnap.size !== 1 ? "s" : ""}.`);
-        return;
-      }
-      // Verificar partidos jugados en cualquier zona
-      const zonasSnap = await getDocs(zonasCol);
-      for (const zonaDoc of zonasSnap.docs) {
-        const catsSnap = await getDocs(collection(zonaDoc.ref, "categorias"));
-        for (const catDoc of catsSnap.docs) {
-          const partidosSnap = await getDocs(query(
-            collection(catDoc.ref, "partidos"),
-            where("jugado", "==", true)
-          ));
-          const tienePartidos = partidosSnap.docs.some(d => {
-            const p = d.data();
-            return p.localId === club.docId || p.visitanteId === club.docId;
-          });
-          if (tienePartidos) {
-            setErrorC(`No se puede eliminar: "${club.nombre}" tiene partidos jugados.`);
-            return;
-          }
-        }
-      }
-    } catch (e) {
-      setErrorC("Error al verificar: " + e.message);
-      return;
-    }
-    await deleteDoc(doc(clubesCol, club.docId));
-    await cargarClubes();
-  }
-
   // ── Categoría actions ─────────────────────────────────────────────────────
   async function agregarCategoria() {
     if (!nuevaCat.trim()) return;
@@ -284,27 +238,6 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
     }
     await updateDoc(doc(catsCol, modalEditCat.docId), { nombre: editNombreCat.trim() });
     setModalEditCat(null);
-    await cargarCategorias();
-  }
-
-  async function eliminarCategoria() {
-    const cat = pendingDelCat;
-    setPendingDelCat(null);
-    try {
-      const jugSnap = await getDocs(query(
-        collection(ligaRef, "jugadores"),
-        where("categoriaId", "==", cat.docId),
-        where("competenciaId", "==", competencia.docId)
-      ));
-      if (!jugSnap.empty) {
-        setErrorCat(`No se puede eliminar: "${cat.nombre}" tiene ${jugSnap.size} jugador${jugSnap.size !== 1 ? "es" : ""} asignado${jugSnap.size !== 1 ? "s" : ""}.`);
-        return;
-      }
-    } catch (e) {
-      setErrorCat("Error al verificar: " + e.message);
-      return;
-    }
-    await deleteDoc(doc(catsCol, cat.docId));
     await cargarCategorias();
   }
 
@@ -441,9 +374,10 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         </Modal>
       )}
       {pendingDelZona && (
-        <ConfirmModal
-          mensaje={`Eliminás la zona "${pendingDelZona.nombre}".`}
-          onConfirmar={confirmarEliminarZona}
+        <BorrarModal
+          datos={{ tipo: "zona", ligaId: liga.docId, temporadaId: temporada.docId, competenciaId: competencia.docId, id: pendingDelZona.docId }}
+          nombre={pendingDelZona.nombre}
+          onBorrado={() => { setPendingDelZona(null); cargarZonas(); }}
           onCancelar={() => setPendingDelZona(null)}
         />
       )}
@@ -492,9 +426,10 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         </Modal>
       )}
       {pendingDelClub && (
-        <ConfirmModal
-          mensaje={`Eliminás el club "${pendingDelClub.nombre}". Se verificará que no tenga jugadores ni partidos.`}
-          onConfirmar={eliminarClub}
+        <BorrarModal
+          datos={{ tipo: "club", ligaId: liga.docId, temporadaId: temporada.docId, competenciaId: competencia.docId, id: pendingDelClub.docId }}
+          nombre={pendingDelClub.nombre}
+          onBorrado={() => { setPendingDelClub(null); cargarClubes(); }}
           onCancelar={() => setPendingDelClub(null)}
         />
       )}
@@ -510,9 +445,10 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         </Modal>
       )}
       {pendingDelCat && (
-        <ConfirmModal
-          mensaje={`Eliminás la categoría "${pendingDelCat.nombre}". Solo es posible si no tiene jugadores.`}
-          onConfirmar={eliminarCategoria}
+        <BorrarModal
+          datos={{ tipo: "categoria", ligaId: liga.docId, temporadaId: temporada.docId, competenciaId: competencia.docId, id: pendingDelCat.docId }}
+          nombre={pendingDelCat.nombre}
+          onBorrado={() => { setPendingDelCat(null); cargarCategorias(); }}
           onCancelar={() => setPendingDelCat(null)}
         />
       )}

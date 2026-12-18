@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
-import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, getDocs, addDoc, doc, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../../firebase";
 import { usePuede, useAlcance } from "../permisos";
-import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import BorrarModal from "../BorrarModal";
+import { HeaderAdmin, Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 
 const ANIO_ACTUAL = new Date().getFullYear();
 
@@ -72,12 +73,6 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
   async function toggleActiva(temp) {
     await updateDoc(doc(tempCol, temp.docId), { activa: !temp.activa });
     setTemporadas(ts => ts.map(t => t.docId === temp.docId ? { ...t, activa: !t.activa } : t));
-  }
-
-  async function confirmarEliminar() {
-    await deleteDoc(doc(tempCol, pendingDelete.docId));
-    setPendingDelete(null);
-    await cargar();
   }
 
   async function editarNombre() {
@@ -218,9 +213,10 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
       )}
 
       {pendingDelete && (
-        <ConfirmModal
-          mensaje={`Eliminás la temporada "${nombreDisplay(pendingDelete)}".`}
-          onConfirmar={confirmarEliminar}
+        <BorrarModal
+          datos={{ tipo: "temporada", ligaId: liga.docId, temporadaId: pendingDelete.docId }}
+          nombre={nombreDisplay(pendingDelete)}
+          onBorrado={() => { setPendingDelete(null); cargar(); }}
           onCancelar={() => setPendingDelete(null)}
         />
       )}

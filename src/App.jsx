@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, createContext, useContext } from "react";
 import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
 import { leerPartidosCategoria } from "./partidosResumen";
-import { aplicarCabecera } from "./ligaActual";import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores } from "./utils/tablaPosiciones";
+import { aplicarCabecera } from "./ligaActual";
+import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores } from "./utils/tablaPosiciones";
 
 
 // Liga que muestra la app: la fija main.jsx antes de mostrarla, según el dominio (ver ligaActual.js)
@@ -14,6 +15,14 @@ const CfgCtx = createContext(CFG_DEFAULT);
 const sombra = "0 1px 6px rgba(0,0,0,0.06)";
 
 // ── Utilidades ────────────────────────────────────────────────────────────────
+// Partido sin jugar que se movió: "Postergado" o el día nuevo; si no, null
+function cambioDeDia(p) {
+  if (p.jugado || p.esLibre) return null;
+  if (p.postergado) return "Postergado";
+  if (p.fechaReprogramada) { const [, m, d] = p.fechaReprogramada.split("-"); return `Se juega el ${d}/${m}`; }
+  return null;
+}
+const estiloCambioDia = { fontSize: 11, fontWeight: 700, color: "#b45309", background: "#fff7ed", padding: "3px 10px", borderRadius: 8, whiteSpace: "nowrap" };
 function iniciales(nombre) {
   if (!nombre) return "?";
   const p = nombre.trim().split(/\s+/);
@@ -442,6 +451,7 @@ function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores
                       ? p.perdidoAmbos
                         ? <span style={{ fontSize: 12, fontWeight: 700, color: "#dc2626", background: "#fef2f2", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>W - W</span>
                         : <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", background: "#f0fdf4", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>{p.golesLocal} - {p.golesVisitante}</span>
+                      : cambioDeDia(p) ? <span style={estiloCambioDia}>{cambioDeDia(p)}</span>
                       : <span style={{ fontSize: 11, fontWeight: 600, color: "#6b7280", background: "#f3f4f6", padding: "3px 10px", borderRadius: 8 }}>Pendiente</span>
                     }
                     {p.jugado && p.wo && <div style={{ fontSize: 9, fontWeight: 700, color: "#b45309", marginTop: 2 }}>W.O.</div>}
@@ -475,12 +485,15 @@ function PartidoLineal({ partido, clubes, onClick }) {
           ? partido.perdidoAmbos
             ? <span style={{ fontSize: 12, fontWeight: 700, color: "#dc2626", background: "#fef2f2", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>W - W</span>
             : <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", background: "#f0fdf4", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>{partido.golesLocal} - {partido.golesVisitante}</span>
+          : cambioDeDia(partido) ? <span style={estiloCambioDia}>{cambioDeDia(partido)}</span>
           : <span style={{ fontSize: 12, color: "#6b7280", background: "#f9fafb", padding: "3px 10px", borderRadius: 8 }}>vs</span>
         }
         {partido.jugado && partido.wo && <div style={{ fontSize: 9, fontWeight: 700, color: "#b45309", marginTop: 2 }}>W.O.</div>}
+        {!cambioDeDia(partido) && (
         <span style={{ fontSize: 10, fontWeight: 600, color: partido.jugado ? "#166534" : "#6b7280", background: partido.jugado ? "#dcfce7" : "#f3f4f6", padding: "1px 7px", borderRadius: 20 }}>
           {partido.jugado ? "Jugado" : (partido.fecha || "Pendiente")}
         </span>
+        )}
         {partido.jugado && (!partido.goles || partido.goles.length === 0) && (
           <span style={{ fontSize: 10, color: "#d97706" }} title="Sin goles cargados">⚠️</span>
         )}
@@ -788,6 +801,7 @@ function VistaPartido({ partido, clubes, onBack }) {
                 ? partido.perdidoAmbos
                   ? <span style={{ fontSize: 24, fontWeight: 700, color: "#dc2626", letterSpacing: 2 }}>W - W</span>
                   : <span style={{ fontSize: 32, fontWeight: 700, color: "#111827", letterSpacing: 2 }}>{partido.golesLocal} - {partido.golesVisitante}</span>
+                : cambioDeDia(partido) ? <span style={{ ...estiloCambioDia, fontSize: 14 }}>{cambioDeDia(partido)}</span>
                 : <span style={{ fontSize: 18, color: "#6b7280" }}>vs</span>
               }
               {partido.jugado && partido.wo && (
@@ -827,7 +841,7 @@ function VistaPartido({ partido, clubes, onBack }) {
         )}
         {!partido.jugado && (
           <Card style={{ padding: 18, textAlign: "center" }}>
-            <div style={{ fontSize: 13, color: "#6b7280" }}>Partido pendiente{partido.fecha ? ` · ${partido.fecha}` : ""}</div>
+            <div style={{ fontSize: 13, color: "#6b7280" }}>{cambioDeDia(partido) || `Partido pendiente${partido.fecha ? ` · ${partido.fecha}` : ""}`}</div>
           </Card>
         )}
       </div>

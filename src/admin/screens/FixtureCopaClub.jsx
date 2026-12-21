@@ -2,7 +2,8 @@ import { useState, useMemo, useEffect } from "react";
 import { collection, doc, getDocs, writeBatch, updateDoc, query, where } from "firebase/firestore";
 import { db } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
-import { PartidoRowInline, LibreRow, GolesModal } from "./FixtureAdmin";
+import { PartidoRowInline, LibreRow, GolesModal, SelectorVista, BotonAleatorio, mezclar } from "./FixtureAdmin";
+import FixturePorCruce, { hayAlgunResultado, proximaFecha } from "./FixturePorCruce";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { usePuedeAca } from "../permisos";
 
@@ -388,7 +389,10 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
 
       {modo === "automatico" && (
         <>
-          <SeccionLabel>Asignación — {grupo.nombre}</SeccionLabel>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ flex: 1 }}><SeccionLabel>Asignación — {grupo.nombre}</SeccionLabel></div>
+            <BotonAleatorio onClick={() => setAssigned(mezclar(grupo.clubes || []))} />
+          </div>
           <Card>
             <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
               {Array.from({ length: N }, (_, i) => {
@@ -609,6 +613,8 @@ function ManualFixtureEditorGrupo({ clubes, grupoNombre, fechasManual, setFechas
 // FIXTURE DE UN GRUPO: Categoría → Fecha → Resultados (reutilizado pre y post)
 // ══════════════════════════════════════════════════════════════════════════════
 function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId }) {
+  const [vista,      setVista]      = useState(() => localStorage.getItem("fixture-vista") || "cruce");
+  function elegirVista(v) { setVista(v); localStorage.setItem("fixture-vista", v); }
   const [catSelId,   setCatSelId]   = useState(categorias[0]?.docId || "");
   const [partidos,   setPartidos]   = useState([]);
   const [cargando,   setCargando]   = useState(false);
@@ -619,8 +625,8 @@ function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId }) {
   const selStyle = { width: "100%", border: "1.5px solid #d1fae5", borderRadius: 10, padding: "9px 36px 9px 12px", fontSize: 13, fontWeight: 600, color: "#111827", background: "#fff", outline: "none", appearance: "none", backgroundImage: selectArrow, backgroundRepeat: "no-repeat", backgroundPosition: "right 12px center", cursor: "pointer" };
 
   useEffect(() => {
-    if (catSelId && grupoId) { setJornadaSel(1); cargarPartidos(catSelId); }
-  }, [catSelId, grupoId]);
+    if (catSelId && grupoId && vista === "categoria") cargarPartidos(catSelId);
+  }, [catSelId, grupoId, vista]);
 
   async function cargarPartidos(catId) {
     setCargando(true);
@@ -629,6 +635,7 @@ function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId }) {
       const snap = await getDocs(query(pCol, where("grupoId", "==", grupoId)));
       const items = snap.docs.map(d => ({ docId: d.id, ...d.data() })).sort((a, b) => a.jornada - b.jornada || (a.orden ?? 0) - (b.orden ?? 0));
       setPartidos(items);
+      setJornadaSel(proximaFecha(items));
     } finally {
       setCargando(false);
     }
@@ -646,6 +653,9 @@ function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId }) {
 
   return (
     <>
+      <SelectorVista vista={vista} onChange={elegirVista} />
+      {vista === "cruce" && <FixturePorCruce zonaRef={zonaRef} categorias={categorias} clubes={clubes} ligaId={ligaId} grupoId={grupoId} />}
+      {vista === "categoria" && <>
       <Campo label="Categoría">
         <select value={catSelId} onChange={e => setCatSelId(e.target.value)} style={selStyle}>
           {categorias.map(cat => <option key={cat.docId} value={cat.docId}>{cat.nombre}</option>)}
@@ -684,6 +694,7 @@ function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId }) {
           )}
         </>
       )}
+      </>}
 
       {modalGoles && (
         <GolesModal
@@ -714,13 +725,9 @@ function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, on
   useEffect(() => { verificarResultados(); }, []);
 
   async function verificarResultados() {
-    try {
-      for (const cat of categorias) {
-        const snap = await getDocs(collection(doc(collection(zonaRef, "categorias"), cat.docId), "partidos"));
-        if (snap.docs.some(d => d.data().jugado === true)) { setHayResultados(true); return; }
-      }
-      setHayResultados(false);
-    } catch { setHayResultados(false); }
+    // Ante la duda se asume que hay resultados (así no se ofrece borrar el fixture)
+    try { setHayResultados(await hayAlgunResultado(zonaRef, categorias.map(c => c.docId))); }
+    catch { setHayResultados(true); }
   }
 
   async function confirmarEditarFixture() {

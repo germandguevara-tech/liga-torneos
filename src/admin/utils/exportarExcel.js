@@ -15,6 +15,8 @@ export async function exportarFixtureExcel({ zonaRef, zona, categorias, clubes, 
     return `${d}/${m}/${y}`;
   }
   function resultadoStr(p) {
+    if (!p.jugado && p.postergado) return "Postergado";
+    if (!p.jugado && p.fechaReprogramada) return `Se juega el ${fechaLeg(p.fechaReprogramada)}`;
     if (!p.jugado || p.golesLocal == null || p.golesVisitante == null) return "—";
     if (p.perdidoAmbos) return "PP - PP";
     return `${p.golesLocal} - ${p.golesVisitante}${p.wo ? " (W.O.)" : ""}`;

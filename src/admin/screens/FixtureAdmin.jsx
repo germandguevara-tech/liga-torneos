@@ -6,6 +6,7 @@ import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, Seccio
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { HistorialModal } from "../registro";
 import { useReglasZona } from "../reglasZona";
+import FixturePorCruce, { hayAlgunResultado, proximaFecha } from "./FixturePorCruce";
 import { usePuedeAca, CompetenciaActualContext } from "../permisos";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
@@ -201,7 +202,10 @@ function PrePublicacion({ zonaRef, zona, clubes, categorias, onPublicado }) {
 
       {modo === "automatico" && (
         <>
-          <SeccionLabel>Asignación de equipos</SeccionLabel>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ flex: 1 }}><SeccionLabel>Asignación de equipos</SeccionLabel></div>
+            {N >= 2 && <BotonAleatorio onClick={() => setAssigned(mezclar(clubes.map(c => c.docId)))} />}
+          </div>
           {N < 2 ? (
             <Aviso>Agregá clubes a la competencia y asigná participantes en la pestaña "Participantes".</Aviso>
           ) : (
@@ -444,6 +448,8 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
   const [editando,      setEditando]      = useState(false);
   const [exportando,    setExportando]    = useState(false);
   const [errorExport,   setErrorExport]   = useState("");
+  const [vista,         setVista]         = useState(() => localStorage.getItem("fixture-vista") || "cruce");
+  function elegirVista(v) { setVista(v); localStorage.setItem("fixture-vista", v); }
 
   useEffect(() => {
     verificarResultados();
@@ -451,20 +457,13 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
 
   // Carga partidos cuando cambia la categoría seleccionada
   useEffect(() => {
-    if (catSelId) { setJornadaSel(1); cargarPartidos(catSelId); }
-  }, [catSelId]);
+    if (catSelId && vista === "categoria") cargarPartidos(catSelId);
+  }, [catSelId, vista]);
 
   async function verificarResultados() {
-    try {
-      for (const cat of categorias) {
-        const snap = await getDocs(collection(doc(collection(zonaRef, "categorias"), cat.docId), "partidos"));
-        if (snap.docs.some(d => d.data().jugado === true)) {
-          setHayResultados(true);
-          return;
-        }
-      }
-      setHayResultados(false);
-    } catch { setHayResultados(false); }
+    // Ante la duda se asume que hay resultados (así no se ofrece borrar el fixture)
+    try { setHayResultados(await hayAlgunResultado(zonaRef, categorias.map(c => c.docId))); }
+    catch { setHayResultados(true); }
   }
 
   async function confirmarEditarFixture() {
@@ -490,6 +489,7 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
     const snap = await getDocs(collection(doc(collection(zonaRef, "categorias"), catId), "partidos"));
     const items = snap.docs.map(d => ({ docId: d.id, ...d.data() })).sort((a, b) => a.jornada - b.jornada || (a.orden ?? 0) - (b.orden ?? 0));
     setPartidos(items);
+    setJornadaSel(proximaFecha(items));
     setCargando(false);
   }
 
@@ -543,6 +543,13 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
         </div>
       )}
 
+      <SelectorVista vista={vista} onChange={elegirVista} />
+
+      {vista === "cruce" && (
+        <FixturePorCruce zonaRef={zonaRef} categorias={categorias} clubes={clubes} ligaId={ligaId} />
+      )}
+
+      {vista === "categoria" && <>
       {/* Selector de categoría */}
       {categorias.length > 1 && (
         <Campo label="Categoría">
@@ -595,6 +602,7 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
           )}
         </>
       )}
+      </>}
 
       {modalGoles && (
         <GolesModal
@@ -630,6 +638,40 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
         </Modal>
       )}
     </>
+  );
+}
+
+// Botón opcional: reparte los clubes en los números al azar (cada toque, otro reparto).
+// No cambia cómo se arma el fixture: solo completa los números, que se pueden seguir cambiando a mano.
+export function mezclar(ids) {
+  const a = [...ids];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+export function BotonAleatorio({ onClick }) {
+  return (
+    <button type="button" onClick={onClick} title="Reparte los clubes en los números al azar. Cada vez que lo tocás, cambia."
+      style={{ background: "#fff", border: "1px solid #bbf7d0", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontSize: 12, fontWeight: 700, color: "#15803d" }}>
+      🎲 Aleatorio
+    </button>
+  );
+}
+
+// Cargar por cruce de clubes (todas las categorías juntas) o por categoría
+export function SelectorVista({ vista, onChange }) {
+  return (
+    <div style={{ display: "flex", background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, padding: 3, gap: 3 }}>
+      {[["cruce", "Por cruce de clubes"], ["categoria", "Por categoría"]].map(([v, label]) => (
+        <button key={v} onClick={() => onChange(v)}
+          style={{ flex: 1, border: "none", borderRadius: 8, padding: "7px 8px", cursor: "pointer", fontSize: 12, fontWeight: 700,
+            background: vista === v ? "#1a3a2a" : "transparent", color: vista === v ? "#4ade80" : "#6b7280" }}>
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -714,7 +756,9 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
                 style={{ width: 40, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px", fontSize: 14, fontWeight: 700, color: "#111827", background: "#fff", outline: "none" }} />
             </div>
           ) : (
-            <span style={{ fontSize: 11, color: "#9ca3af", fontWeight: 600, minWidth: 50, textAlign: "center", flexShrink: 0 }}>vs</span>
+            <span style={{ fontSize: 11, color: partido.postergado || partido.fechaReprogramada ? "#b45309" : "#9ca3af", fontWeight: 600, minWidth: 50, textAlign: "center", flexShrink: 0 }}>
+              {partido.postergado ? "Postergado" : partido.fechaReprogramada ? `Se juega ${fechaLeg(partido.fechaReprogramada).slice(0, 5)}` : "vs"}
+            </span>
           )}
           <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
             <LogoMini club={vClub} size={22} />

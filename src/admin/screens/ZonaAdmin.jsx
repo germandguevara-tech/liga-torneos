@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { collection, getDocs, getDoc, addDoc, deleteDoc, doc, updateDoc, setDoc, writeBatch, query, where } from "firebase/firestore";
+import { collection, getDocs, getDoc, addDoc, deleteDoc, doc, updateDoc, setDoc, writeBatch, query, where, limit } from "firebase/firestore";
 import { db } from "../../firebase";
 import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import FixtureAdmin    from "./FixtureAdmin";
@@ -103,14 +103,19 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   const firmaActual = firmaReglas();
   useEffect(() => { if (firmaGuardada === null) setFirmaGuardada(firmaActual); }, [firmaGuardada, firmaActual]);
   const hayCambios = firmaGuardada !== null && firmaActual !== firmaGuardada;
+  // Lo mismo para Participantes (clubes, categorías, tablas visibles y grupos)
+  const firmaPart = JSON.stringify({ p: participantesIds, c: catParticipantes, v: catVisibilidad, g: grupos });
+  const [firmaPartGuardada, setFirmaPartGuardada] = useState(firmaPart);
+  const hayCambiosPart = firmaPart !== firmaPartGuardada;
   useEffect(() => {
-    if (!hayCambios) return;
+    if (!hayCambios && !hayCambiosPart) return;
     const avisar = e => { e.preventDefault(); e.returnValue = ""; };
     window.addEventListener("beforeunload", avisar);
     return () => window.removeEventListener("beforeunload", avisar);
-  }, [hayCambios]);
+  }, [hayCambios, hayCambiosPart]);
   function volver() {
-    if (hayCambios && !window.confirm("Tenés cambios sin guardar en Reglas. ¿Salir igual y perderlos?")) return;
+    const donde = [hayCambios && "Reglas", hayCambiosPart && "Participantes"].filter(Boolean).join(" y ");
+    if (donde && !window.confirm(`Tenés cambios sin guardar en ${donde}. ¿Salir igual y perderlos?`)) return;
     onBack();
   }
 
@@ -199,7 +204,12 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     } else {
       updates.clubesParticipantes = participantesIds;
     }
-    await updateDoc(zonaRef, updates);
+    try {
+      await updateDoc(zonaRef, updates);
+      setFirmaPartGuardada(firmaPart);
+    } catch (e) {
+      window.alert("No se pudo guardar: " + e.message);
+    }
     setGuardandoParticipantes(false);
   }
 
@@ -218,7 +228,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
 
   // Categorías de esta zona (filtradas + visibilidad por zona aplicada)
   const categoriasZona = (catParticipantes.length ? categorias.filter(c => catParticipantes.includes(c.docId)) : categorias)
-    .map(c => ({ ...c, visible: catParticipantes.length ? (catVisibilidad[c.docId] ?? c.visible) : c.visible }));
+    .map(c => ({ ...c, visible: catVisibilidad[c.docId] ?? c.visible }));
 
   const tieneBracket = config.tipo === "copa" || config.tipo === "copa_cat" || config.tipo === "elim_equipos";
   const tieneFixture = config.tipo === "liga" || config.tipo === "copa_club" || config.tipo === "copa";
@@ -238,6 +248,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones" }] : []),
   ];
   const tabVisible = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
+  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes";
 
   return (
     <ReglasZonaContext.Provider value={woGuardado}>
@@ -260,9 +271,9 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
         </div>
       </div>
 
-      {/* En Reglas se usa todo el ancho en la compu; el resto de las pestañas, por ahora, angostas */}
-      <div className={tabVisible === "config" ? "admin-ancho" : undefined}
-        style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, ...(tabVisible === "config" ? {} : { maxWidth: 600, margin: "0 auto" }) }}>
+      {/* En Reglas y Participantes se usa todo el ancho en la compu; el resto de las pestañas, por ahora, angostas */}
+      <div className={anchoCompleto ? "admin-ancho" : undefined}
+        style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, ...(anchoCompleto ? {} : { maxWidth: 600, margin: "0 auto" }) }}>
         {/* Las pestañas eligen la primera categoría al abrirse: esperan a que estén cargadas */}
         {cargandoCats || cargandoClubes ? <Spinner /> : <>
         {tabVisible === "config" && (
@@ -286,6 +297,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
         )}
         {tabVisible === "participantes" && config.tipo === "copa_club" && (
           <TabParticipantesCopaClub
+            hayCambios={hayCambiosPart}
             clubes={clubes}
             categorias={categorias}
             cargando={cargandoClubes || cargandoCats}
@@ -310,6 +322,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
             publicado={zonaPublicada}
             zonaRef={zonaRef}
             onResetFixture={resetearFixture}
+            hayCambios={hayCambiosPart}
           />
         )}
         {tabVisible === "fixture" && config.tipo === "copa_club" && (
@@ -720,31 +733,153 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
 // ══════════════════════════════════════════════════════════════════════════════
 // TAB PARTICIPANTES
 // ══════════════════════════════════════════════════════════════════════════════
-function TabParticipantes({ clubes, categorias, cargando, participantesIds, setParticipantesIds, catParticipantes, setCatParticipantes, catVisibilidad, setCatVisibilidad, guardando, onGuardar, publicado, zonaRef, onResetFixture }) {
-  const [clubSel,        setClubSel]        = useState("");
-  const [catSel,         setCatSel]         = useState("");
-  const [hayResultados,  setHayResultados]  = useState(null);
-  const [reseteando,     setReseteando]     = useState(false);
+// ── Listas con tildes ─────────────────────────────────────────────────────────
+// Las listas guardadas siguen la regla de siempre: vacía = participan todos.
+// Por eso no se puede destildar el último: siempre queda al menos uno.
+function alternar(lista, todosIds, id) {
+  const base = lista.length ? lista : todosIds;
+  const siguiente = base.includes(id) ? base.filter(x => x !== id) : [...base, id];
+  if (siguiente.length === 0) return null;                       // no se permite quedar sin ninguno
+  if (siguiente.length === todosIds.length) return [];           // todos = lista vacía
+  return todosIds.filter(x => siguiente.includes(x));            // en el orden de la competencia
+}
+
+function Tilde({ marcado, onClick, bloqueado }) {
+  return (
+    <button type="button" onClick={onClick} disabled={bloqueado} aria-pressed={marcado}
+      style={{ width: 22, height: 22, borderRadius: 6, flexShrink: 0, cursor: bloqueado ? "default" : "pointer", padding: 0,
+        border: marcado ? "none" : "1.5px solid #cbd5e1", background: marcado ? "#16a34a" : "#fff", color: "#fff", fontSize: 14, fontWeight: 800, lineHeight: "22px" }}>
+      {marcado ? "✓" : ""}
+    </button>
+  );
+}
+
+function EncabezadoLista({ titulo, marcados, total, onTodos, bloqueado }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ flex: 1 }}><SeccionLabel>{titulo}</SeccionLabel></div>
+      <span style={{ fontSize: 11, color: "#6b7280" }}>{marcados} de {total}</span>
+      {!bloqueado && marcados < total && (
+        <button type="button" onClick={onTodos}
+          style={{ background: "none", border: "1px solid #bbf7d0", borderRadius: 6, color: "#15803d", cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "3px 8px" }}>
+          Marcar todos
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AvisoUltimo({ mostrar }) {
+  if (!mostrar) return null;
+  return <div style={{ fontSize: 11, color: "#b45309", padding: "0 4px" }}>Tiene que quedar al menos uno marcado.</div>;
+}
+
+// Clubes de una zona tipo liga (o copa de equipos)
+function ListaClubes({ clubes, participantesIds, setParticipantesIds, bloqueado }) {
+  const [aviso, setAviso] = useState(false);
+  const todos = clubes.map(c => c.docId);
+  const marcado = id => !participantesIds.length || participantesIds.includes(id);
+  const n = participantesIds.length || clubes.length;
+  if (clubes.length === 0) return <EmptyState emoji="🏟" titulo="Sin clubes" descripcion="Agregá clubes en la competencia primero" />;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <EncabezadoLista titulo="Clubes" marcados={n} total={clubes.length} bloqueado={bloqueado}
+        onTodos={() => { setParticipantesIds([]); setAviso(false); }} />
+      <Card>
+        {clubes.map((club, i) => {
+          const m = marcado(club.docId);
+          if (bloqueado && !m) return null;
+          return (
+            <div key={club.docId} onClick={bloqueado ? undefined : () => { const r = alternar(participantesIds, todos, club.docId); setAviso(r === null); if (r) setParticipantesIds(r); }}
+              style={{ padding: "8px 14px", display: "flex", alignItems: "center", gap: 10, borderTop: i ? "1px solid #f0fdf4" : "none", cursor: bloqueado ? "default" : "pointer", opacity: m ? 1 : 0.55 }}>
+              {!bloqueado && <Tilde marcado={m} />}
+              <LogoClub club={club} size={28} />
+              <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: "#111827" }}>{club.nombre}</span>
+            </div>
+          );
+        })}
+      </Card>
+      <AvisoUltimo mostrar={aviso} />
+    </div>
+  );
+}
+
+// Categorías de la zona, con "Tabla visible / oculta" en las que participan.
+// soloVisibilidad: con el fixture publicado ya no se agregan ni quitan categorías.
+function ListaCategorias({ categorias, catParticipantes, setCatParticipantes, catVisibilidad, setCatVisibilidad, soloVisibilidad }) {
+  const [aviso, setAviso] = useState(false);
+  const todas = categorias.map(c => c.docId);
+  const marcada = id => !catParticipantes.length || catParticipantes.includes(id);
+  const n = catParticipantes.length || categorias.length;
+  if (categorias.length === 0) return <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá categorías en la competencia primero" />;
+  function tocar(id) {
+    const r = alternar(catParticipantes, todas, id);
+    setAviso(r === null);
+    if (!r) return;
+    setCatParticipantes(r);
+    if (r.length && !r.includes(id)) setCatVisibilidad(prev => { const x = { ...prev }; delete x[id]; return x; });
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <EncabezadoLista titulo="Categorías" marcados={n} total={categorias.length} bloqueado={soloVisibilidad}
+        onTodos={() => { setCatParticipantes([]); setAviso(false); }} />
+      <Card>
+        {categorias.map((cat, i) => {
+          const m = marcada(cat.docId);
+          if (soloVisibilidad && !m) return null;
+          const visible = catVisibilidad[cat.docId] ?? (cat.visible ?? true);
+          return (
+            <div key={cat.docId} style={{ padding: "8px 14px", display: "flex", alignItems: "center", gap: 10, borderTop: i ? "1px solid #f0fdf4" : "none", opacity: m ? 1 : 0.55 }}>
+              {!soloVisibilidad && <Tilde marcado={m} onClick={() => tocar(cat.docId)} />}
+              <span onClick={soloVisibilidad ? undefined : () => tocar(cat.docId)}
+                style={{ flex: 1, fontSize: 13, fontWeight: 600, color: "#111827", cursor: soloVisibilidad ? "default" : "pointer" }}>{cat.nombre}</span>
+              {m && (
+                <>
+                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
+                  <Switch value={visible} onChange={() => setCatVisibilidad(prev => ({ ...prev, [cat.docId]: !visible }))} />
+                </>
+              )}
+            </div>
+          );
+        })}
+      </Card>
+      <AvisoUltimo mostrar={aviso} />
+      <div style={{ fontSize: 11, color: "#9ca3af", padding: "0 4px", lineHeight: 1.4 }}>
+        "Tabla oculta": en el sitio se ven el fixture y los resultados de la categoría, pero no su tabla.
+      </div>
+    </div>
+  );
+}
+
+function BotonGuardarParticipantes({ hayCambios, guardando, onClick, texto, deshabilitado }) {
+  return (
+    <div style={{ position: "sticky", bottom: 0, zIndex: 5, paddingTop: 6, paddingBottom: 10, background: "linear-gradient(transparent, #f0fdf4 30%)" }}>
+      {hayCambios && <div style={{ fontSize: 12, fontWeight: 600, color: "#92400e", textAlign: "center", marginBottom: 6 }}>Tenés cambios sin guardar</div>}
+      <BtnPrimary onClick={onClick} disabled={guardando || deshabilitado || !hayCambios} fullWidth>
+        {guardando ? "Guardando..." : hayCambios ? texto : "✓ Participantes guardados"}
+      </BtnPrimary>
+    </div>
+  );
+}
+
+// ¿Hay algún resultado cargado? Una lectura por categoría (antes leía todos los partidos)
+async function hayAlgunResultado(zonaRef, catIds) {
+  for (const id of catIds) {
+    const snap = await getDocs(query(collection(zonaRef, "categorias", id, "partidos"), where("jugado", "==", true), limit(1)));
+    if (!snap.empty) return true;
+  }
+  return false;
+}
+
+function TabParticipantes({ clubes, categorias, cargando, participantesIds, setParticipantesIds, catParticipantes, setCatParticipantes, catVisibilidad, setCatVisibilidad, guardando, onGuardar, publicado, zonaRef, onResetFixture, hayCambios }) {
+  const [hayResultados, setHayResultados] = useState(null);
+  const [reseteando,    setReseteando]    = useState(false);
 
   useEffect(() => {
-    if (publicado && zonaRef) {
-      verificarResultados();
-    }
-  }, [publicado]);
-
-  async function verificarResultados() {
-    try {
-      const catsSnap = await getDocs(collection(zonaRef, "categorias"));
-      for (const catDoc of catsSnap.docs) {
-        const pSnap = await getDocs(collection(catDoc.ref, "partidos"));
-        if (pSnap.docs.some(d => d.data().jugado === true)) {
-          setHayResultados(true);
-          return;
-        }
-      }
-      setHayResultados(false);
-    } catch { setHayResultados(false); }
-  }
+    if (!publicado || !zonaRef || cargando) return;
+    const ids = catParticipantes.length ? catParticipantes : categorias.map(c => c.docId);
+    hayAlgunResultado(zonaRef, ids).then(setHayResultados).catch(() => setHayResultados(true));
+  }, [publicado, cargando]);
 
   async function guardarYResetear() {
     setReseteando(true);
@@ -758,305 +893,54 @@ function TabParticipantes({ clubes, categorias, cargando, participantesIds, setP
 
   if (cargando) return <Spinner />;
 
-  if (publicado) {
-    const clubesMostrar = participantesIds.length
-      ? participantesIds.map(id => clubes.find(c => c.docId === id)).filter(Boolean)
-      : clubes;
-    const catsMostrar = catParticipantes.length
-      ? catParticipantes.map(id => categorias.find(c => c.docId === id)).filter(Boolean)
-      : categorias;
-
-    // Fixture publicado con resultados cargados → solo visibilidad
-    if (hayResultados === true) {
-      return (
-        <>
-          <div style={{ background: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#991b1b", fontWeight: 600 }}>
-            ⚠️ No se pueden eliminar equipos porque ya hay resultados cargados en el fixture.
-          </div>
-          <SeccionLabel>Clubes participantes</SeccionLabel>
-          {clubesMostrar.map(club => (
-            <Card key={club.docId}>
-              <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 12 }}>
-                <LogoClub club={club} size={34} />
-                <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{club.nombre}</div>
-              </div>
-            </Card>
-          ))}
-          <SeccionLabel>Categorías participantes</SeccionLabel>
-          {catsMostrar.map(cat => {
-            const visible = catVisibilidad[cat.docId] ?? (cat.visible ?? true);
-            return (
-              <Card key={cat.docId}>
-                <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
-                  <Switch value={visible} onChange={() => setCatVisibilidad(prev => ({ ...prev, [cat.docId]: !visible }))} />
-                </div>
-              </Card>
-            );
-          })}
-          <BtnPrimary onClick={onGuardar} disabled={guardando} fullWidth>
-            {guardando ? "Guardando..." : "Guardar visibilidad"}
-          </BtnPrimary>
-        </>
-      );
-    }
-
-    // Fixture publicado sin resultados → permitir eliminar (con reset de fixture)
-    if (hayResultados === false) {
-      const clubesDisp = clubes.filter(c => !participantesIds.includes(c.docId));
-      const clubesAgreg = participantesIds.map(id => clubes.find(c => c.docId === id)).filter(Boolean);
-      return (
-        <>
-          <div style={{ background: "#fff7ed", border: "1.5px solid #fed7aa", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
-            ⚠️ El fixture está publicado pero sin resultados. Podés modificar participantes — al guardar el fixture se reseteará y tendrás que volver a configurarlo.
-          </div>
-          <SeccionLabel>Clubes que participan en esta zona</SeccionLabel>
-          <Card>
-            <div style={{ padding: "12px 16px", display: "flex", gap: 8 }}>
-              <select
-                value={clubSel}
-                onChange={e => setClubSel(e.target.value)}
-                style={{ flex: 1, border: "1px solid #d1fae5", borderRadius: 10, padding: "9px 10px", fontSize: 13, color: clubSel ? "#111827" : "#9ca3af", background: "#f0fdf4", outline: "none" }}
-              >
-                <option value="">— Seleccioná un club —</option>
-                {clubesDisp.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
-              </select>
-              <button
-                onClick={() => { if (!clubSel) return; setParticipantesIds(prev => [...prev, clubSel]); setClubSel(""); }}
-                disabled={!clubSel}
-                style={{ background: clubSel ? "#1a3a2a" : "#d1fae5", color: clubSel ? "#4ade80" : "#9ca3af", border: "none", borderRadius: 10, padding: "9px 16px", cursor: clubSel ? "pointer" : "not-allowed", fontSize: 13, fontWeight: 700, flexShrink: 0 }}
-              >
-                Agregar
-              </button>
-            </div>
-          </Card>
-          {clubesAgreg.map(club => (
-            <Card key={club.docId}>
-              <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 12 }}>
-                <LogoClub club={club} size={34} />
-                <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{club.nombre}</div>
-                <button onClick={() => setParticipantesIds(prev => prev.filter(x => x !== club.docId))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 20, lineHeight: 1, padding: "2px 6px" }}>×</button>
-              </div>
-            </Card>
-          ))}
-          <SeccionLabel>Categorías participantes</SeccionLabel>
-          {catsMostrar.map(cat => {
-            const visible = catVisibilidad[cat.docId] ?? (cat.visible ?? true);
-            return (
-              <Card key={cat.docId}>
-                <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
-                  <Switch value={visible} onChange={() => setCatVisibilidad(prev => ({ ...prev, [cat.docId]: !visible }))} />
-                </div>
-              </Card>
-            );
-          })}
-          <BtnPrimary onClick={guardarYResetear} disabled={reseteando} fullWidth>
-            {reseteando ? "Guardando y reseteando fixture..." : "Guardar y resetear fixture"}
-          </BtnPrimary>
-        </>
-      );
-    }
-
-    // Verificando resultados (hayResultados === null)
+  if (publicado && hayResultados === null) {
     return (
       <>
         <div style={{ background: "#fef3c7", border: "1.5px solid #fcd34d", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
-          🔒 Torneo publicado — verificando si hay resultados...
+          🔒 Fixture publicado: revisando si hay resultados...
         </div>
         <Spinner />
       </>
     );
   }
 
-  const clubesDisponibles = clubes.filter(c => !participantesIds.includes(c.docId));
-  const clubesAgregados   = participantesIds.map(id => clubes.find(c => c.docId === id)).filter(Boolean);
-  const catsDisponibles   = categorias.filter(c => !catParticipantes.includes(c.docId));
-  const catsAgregadas     = catParticipantes.map(id => categorias.find(c => c.docId === id)).filter(Boolean);
-
-  function agregarClub() {
-    if (!clubSel) return;
-    setParticipantesIds(prev => [...prev, clubSel]);
-    setClubSel("");
-  }
-
-  function quitarClub(id) {
-    setParticipantesIds(prev => prev.filter(x => x !== id));
-  }
-
-  function agregarCat() {
-    if (!catSel) return;
-    setCatParticipantes(prev => [...prev, catSel]);
-    setCatSel("");
-  }
-
-  function quitarCat(id) {
-    setCatParticipantes(prev => prev.filter(x => x !== id));
-    setCatVisibilidad(prev => { const n = { ...prev }; delete n[id]; return n; });
-  }
-
-  function toggleVisibleCat(catId, currentVisible) {
-    setCatVisibilidad(prev => ({ ...prev, [catId]: !currentVisible }));
-  }
-
   const nClubes = participantesIds.length || clubes.length;
   const nCats   = catParticipantes.length  || categorias.length;
+  const conResultados = publicado && hayResultados === true;
+  const sinResultados = publicado && hayResultados === false;
 
   return (
     <>
-      {/* ── Clubes ── */}
-      <SeccionLabel>Clubes que participan en esta zona</SeccionLabel>
-      {clubes.length === 0 ? (
-        <EmptyState emoji="🏟" titulo="Sin clubes" descripcion="Agregá clubes en la competencia primero" />
-      ) : (
-        <>
-          <Card>
-            <div style={{ padding: "12px 16px", display: "flex", gap: 8 }}>
-              <select
-                value={clubSel}
-                onChange={e => setClubSel(e.target.value)}
-                style={{ flex: 1, border: "1px solid #d1fae5", borderRadius: 10, padding: "9px 10px", fontSize: 13, color: clubSel ? "#111827" : "#9ca3af", background: "#f0fdf4", outline: "none" }}
-              >
-                <option value="">— Seleccioná un club —</option>
-                {clubesDisponibles.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
-              </select>
-              <button
-                onClick={agregarClub}
-                disabled={!clubSel}
-                style={{ background: clubSel ? "#1a3a2a" : "#d1fae5", color: clubSel ? "#4ade80" : "#9ca3af", border: "none", borderRadius: 10, padding: "9px 16px", cursor: clubSel ? "pointer" : "not-allowed", fontSize: 13, fontWeight: 700, flexShrink: 0 }}
-              >
-                Agregar
-              </button>
-            </div>
-          </Card>
-          {clubesAgregados.length === 0 && (
-            <div style={{ fontSize: 12, color: "#9ca3af", textAlign: "center", padding: "6px 0" }}>
-              Sin restricción — todos los clubes de la competencia participan
-            </div>
-          )}
-          {clubesAgregados.map(club => (
-            <Card key={club.docId}>
-              <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 12 }}>
-                <LogoClub club={club} size={34} />
-                <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{club.nombre}</div>
-                <button onClick={() => quitarClub(club.docId)} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 20, lineHeight: 1, padding: "2px 6px" }}>×</button>
-              </div>
-            </Card>
-          ))}
-        </>
+      {conResultados && (
+        <div style={{ background: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#991b1b", fontWeight: 600 }}>
+          🔒 Ya hay resultados cargados: los clubes y las categorías no se pueden cambiar. Sí podés mostrar u ocultar las tablas.
+        </div>
       )}
-
-      {/* ── Categorías ── */}
-      <SeccionLabel>Categorías que participan en esta zona</SeccionLabel>
-      {categorias.length === 0 ? (
-        <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá categorías en la competencia primero" />
-      ) : (
-        <>
-          <Card>
-            <div style={{ padding: "12px 16px", display: "flex", gap: 8 }}>
-              <select
-                value={catSel}
-                onChange={e => setCatSel(e.target.value)}
-                style={{ flex: 1, border: "1px solid #d1fae5", borderRadius: 10, padding: "9px 10px", fontSize: 13, color: catSel ? "#111827" : "#9ca3af", background: "#f0fdf4", outline: "none" }}
-              >
-                <option value="">— Seleccioná una categoría —</option>
-                {catsDisponibles.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
-              </select>
-              <button
-                onClick={agregarCat}
-                disabled={!catSel}
-                style={{ background: catSel ? "#1a3a2a" : "#d1fae5", color: catSel ? "#4ade80" : "#9ca3af", border: "none", borderRadius: 10, padding: "9px 16px", cursor: catSel ? "pointer" : "not-allowed", fontSize: 13, fontWeight: 700, flexShrink: 0 }}
-              >
-                Agregar
-              </button>
-            </div>
-          </Card>
-          {catsAgregadas.length === 0 && (
-            <div style={{ fontSize: 12, color: "#9ca3af", textAlign: "center", padding: "6px 0" }}>
-              Sin restricción — todas las categorías de la competencia participan
-            </div>
-          )}
-          {catsAgregadas.map(cat => {
-            const visible = catVisibilidad[cat.docId] ?? (cat.visible ?? true);
-            return (
-              <Card key={cat.docId}>
-                <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
-                  <Switch value={visible} onChange={() => toggleVisibleCat(cat.docId, visible)} />
-                  <button onClick={() => quitarCat(cat.docId)} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 20, lineHeight: 1, padding: "2px 6px" }}>×</button>
-                </div>
-              </Card>
-            );
-          })}
-        </>
+      {sinResultados && (
+        <div style={{ background: "#fff7ed", border: "1.5px solid #fed7aa", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
+          ⚠️ El fixture está publicado pero sin resultados. Si cambiás los clubes, al guardar se borra el fixture y lo tenés que volver a armar.
+        </div>
       )}
-
-      <BtnPrimary onClick={onGuardar} disabled={guardando} fullWidth>
-        {guardando ? "Guardando..." : `Guardar · ${nClubes} club${nClubes !== 1 ? "es" : ""} · ${nCats} categoría${nCats !== 1 ? "s" : ""}`}
-      </BtnPrimary>
+      <div className="admin-columnas">
+        <ListaClubes clubes={clubes} participantesIds={participantesIds} setParticipantesIds={setParticipantesIds} bloqueado={conResultados} />
+        <ListaCategorias categorias={categorias} catParticipantes={catParticipantes} setCatParticipantes={setCatParticipantes}
+          catVisibilidad={catVisibilidad} setCatVisibilidad={setCatVisibilidad} soloVisibilidad={publicado} />
+      </div>
+      <BotonGuardarParticipantes hayCambios={hayCambios} guardando={guardando || reseteando}
+        onClick={sinResultados ? guardarYResetear : onGuardar}
+        texto={sinResultados ? "Guardar y borrar el fixture" : conResultados ? "Guardar tablas visibles" : `Guardar · ${nClubes} club${nClubes !== 1 ? "es" : ""} · ${nCats} categoría${nCats !== 1 ? "s" : ""}`} />
     </>
   );
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════
 // TAB PARTICIPANTES – COPA POR CLUB
-// ══════════════════════════════════════════════════════════════════════════════
-function TabParticipantesCopaClub({ clubes, categorias, cargando, grupos, setGrupos, catParticipantes, setCatParticipantes, catVisibilidad, setCatVisibilidad, guardando, onGuardar, publicado }) {
-  const [catSel, setCatSel] = useState("");
-
+// ═════════════════════════════════════════════════════════════════════
+function TabParticipantesCopaClub({ clubes, categorias, cargando, grupos, setGrupos, catParticipantes, setCatParticipantes, catVisibilidad, setCatVisibilidad, guardando, onGuardar, publicado, hayCambios }) {
   if (cargando) return <Spinner />;
 
-  if (publicado) {
-    const catsMostrar = catParticipantes.length
-      ? catParticipantes.map(id => categorias.find(c => c.docId === id)).filter(Boolean)
-      : categorias;
-    return (
-      <>
-        <div style={{ background: "#fef3c7", border: "1.5px solid #fcd34d", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
-          🔒 Torneo publicado — grupos y clubes bloqueados. Solo podés cambiar la visibilidad de categorías.
-        </div>
-        {grupos.map(g => (
-          <div key={g.id}>
-            <SeccionLabel>{g.nombre}</SeccionLabel>
-            {(g.clubes || []).map(clubId => {
-              const club = clubes.find(c => c.docId === clubId);
-              if (!club) return null;
-              return (
-                <Card key={clubId}>
-                  <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 12 }}>
-                    <LogoClub club={club} size={34} />
-                    <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{club.nombre}</div>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        ))}
-        <SeccionLabel>Categorías participantes</SeccionLabel>
-        {catsMostrar.map(cat => {
-          const visible = catVisibilidad[cat.docId] ?? (cat.visible ?? true);
-          return (
-            <Card key={cat.docId}>
-              <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
-                <Switch value={visible} onChange={() => setCatVisibilidad(prev => ({ ...prev, [cat.docId]: !visible }))} />
-              </div>
-            </Card>
-          );
-        })}
-        <BtnPrimary onClick={onGuardar} disabled={guardando} fullWidth>
-          {guardando ? "Guardando..." : "Guardar visibilidad"}
-        </BtnPrimary>
-      </>
-    );
-  }
-
-  // Todos los clubes ya asignados a algún grupo
   const clubsEnGrupos = grupos.flatMap(g => g.clubes || []);
+  const nCats = catParticipantes.length || categorias.length;
 
   function agregarGrupo() {
     const n = grupos.length + 1;
@@ -1068,165 +952,116 @@ function TabParticipantesCopaClub({ clubes, categorias, cargando, grupos, setGru
   function renombrarGrupo(grupoId, nombre) {
     setGrupos(prev => prev.map(g => g.id === grupoId ? { ...g, nombre } : g));
   }
-  function agregarClubAGrupo(grupoId, clubId) {
-    setGrupos(prev => prev.map(g => g.id === grupoId ? { ...g, clubes: [...(g.clubes || []), clubId] } : g));
-  }
-  function quitarClubDeGrupo(grupoId, clubId) {
-    setGrupos(prev => prev.map(g => g.id === grupoId ? { ...g, clubes: (g.clubes || []).filter(id => id !== clubId) } : g));
-  }
-
-  function agregarCat() {
-    if (!catSel) return;
-    setCatParticipantes(prev => [...prev, catSel]);
-    setCatSel("");
-  }
-  function quitarCat(id) {
-    setCatParticipantes(prev => prev.filter(x => x !== id));
-    setCatVisibilidad(prev => { const n = { ...prev }; delete n[id]; return n; });
-  }
-  function toggleVisibleCat(catId, currentVisible) {
-    setCatVisibilidad(prev => ({ ...prev, [catId]: !currentVisible }));
+  function alternarClub(grupoId, clubId) {
+    setGrupos(prev => prev.map(g => {
+      if (g.id !== grupoId) return g;
+      const ya = (g.clubes || []).includes(clubId);
+      // se guardan en el orden de la lista de clubes
+      const nuevos = ya ? g.clubes.filter(id => id !== clubId) : clubes.map(c => c.docId).filter(id => id === clubId || (g.clubes || []).includes(id));
+      return { ...g, clubes: nuevos };
+    }));
   }
 
-  const catsDisponibles = categorias.filter(c => !catParticipantes.includes(c.docId));
-  const catsAgregadas   = catParticipantes.map(id => categorias.find(c => c.docId === id)).filter(Boolean);
-  const nCats = catParticipantes.length || categorias.length;
+  const sinGrupo = clubes.filter(c => !clubsEnGrupos.includes(c.docId));
 
   return (
     <>
-      {/* Grupos */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <SeccionLabel>Grupos</SeccionLabel>
-        <button onClick={agregarGrupo}
-          style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "7px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
-          + Agregar grupo
-        </button>
-      </div>
-
-      {grupos.length === 0 && (
-        <EmptyState emoji="🏆" titulo="Sin grupos" descripcion="Agregá grupos para organizar los equipos de la copa" />
+      {publicado && (
+        <div style={{ background: "#fef3c7", border: "1.5px solid #fcd34d", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
+          🔒 Fixture publicado: los grupos y los clubes no se pueden cambiar. Sí podés mostrar u ocultar las tablas de las categorías.
+        </div>
       )}
-
-      {grupos.map(grupo => {
-        const clubsEnOtros     = grupos.filter(g => g.id !== grupo.id).flatMap(g => g.clubes || []);
-        const clubsDisponibles = clubes.filter(c => !clubsEnOtros.includes(c.docId) && !(grupo.clubes || []).includes(c.docId));
-        return (
-          <GrupoCard
-            key={grupo.id}
-            grupo={grupo}
-            clubes={clubes}
-            clubsDisponibles={clubsDisponibles}
-            onRenombrar={nombre => renombrarGrupo(grupo.id, nombre)}
-            onAgregarClub={clubId => agregarClubAGrupo(grupo.id, clubId)}
-            onQuitarClub={clubId => quitarClubDeGrupo(grupo.id, clubId)}
-            onEliminar={() => eliminarGrupo(grupo.id)}
-          />
-        );
-      })}
-
-      {/* Categorías */}
-      <SeccionLabel>Categorías que participan</SeccionLabel>
-      {categorias.length === 0 ? (
-        <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá categorías en la competencia primero" />
-      ) : (
-        <>
-          <Card>
-            <div style={{ padding: "12px 16px", display: "flex", gap: 8 }}>
-              <select value={catSel} onChange={e => setCatSel(e.target.value)}
-                style={{ flex: 1, border: "1px solid #d1fae5", borderRadius: 10, padding: "9px 10px", fontSize: 13, color: catSel ? "#111827" : "#9ca3af", background: "#f0fdf4", outline: "none" }}>
-                <option value="">— Seleccioná una categoría —</option>
-                {catsDisponibles.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
-              </select>
-              <button onClick={agregarCat} disabled={!catSel}
-                style={{ background: catSel ? "#1a3a2a" : "#d1fae5", color: catSel ? "#4ade80" : "#9ca3af", border: "none", borderRadius: 10, padding: "9px 16px", cursor: catSel ? "pointer" : "not-allowed", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>
-                Agregar
+      <div className="admin-columnas">
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ flex: 1 }}><SeccionLabel>Grupos</SeccionLabel></div>
+            {!publicado && (
+              <button onClick={agregarGrupo}
+                style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "5px 12px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
+                + Agregar grupo
               </button>
-            </div>
-          </Card>
-          {catsAgregadas.length === 0 && (
-            <div style={{ fontSize: 12, color: "#9ca3af", textAlign: "center", padding: "6px 0" }}>
-              Sin restricción — todas las categorías de la competencia participan
-            </div>
+            )}
+          </div>
+          {grupos.length === 0 && (
+            <EmptyState emoji="🏆" titulo="Sin grupos" descripcion="Agregá grupos para organizar los clubes de la copa" />
           )}
-          {catsAgregadas.map(cat => {
-            const visible = catVisibilidad[cat.docId] ?? (cat.visible ?? true);
+          {grupos.map(grupo => {
+            const enOtros = grupos.filter(g => g.id !== grupo.id).flatMap(g => g.clubes || []);
             return (
-              <Card key={cat.docId}>
-                <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
-                  <Switch value={visible} onChange={() => toggleVisibleCat(cat.docId, visible)} />
-                  <button onClick={() => quitarCat(cat.docId)} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 20, lineHeight: 1, padding: "2px 6px" }}>×</button>
-                </div>
-              </Card>
+              <GrupoCard
+                key={grupo.id}
+                grupo={grupo}
+                clubes={clubes.filter(c => !enOtros.includes(c.docId))}
+                bloqueado={publicado}
+                onRenombrar={nombre => renombrarGrupo(grupo.id, nombre)}
+                onAlternarClub={clubId => alternarClub(grupo.id, clubId)}
+                onEliminar={() => eliminarGrupo(grupo.id)}
+              />
             );
           })}
-        </>
-      )}
-
-      <BtnPrimary onClick={onGuardar} disabled={guardando} fullWidth>
-        {guardando ? "Guardando..." : `Guardar · ${grupos.length} grupo${grupos.length !== 1 ? "s" : ""} · ${clubsEnGrupos.length} club${clubsEnGrupos.length !== 1 ? "es" : ""} · ${nCats} categoría${nCats !== 1 ? "s" : ""}`}
-      </BtnPrimary>
+          {!publicado && grupos.length > 0 && sinGrupo.length > 0 && (
+            <div style={{ fontSize: 11, color: "#6b7280", padding: "0 4px", lineHeight: 1.4 }}>
+              Sin grupo ({sinGrupo.length}): {sinGrupo.map(c => c.nombre).join(", ")}
+            </div>
+          )}
+        </div>
+        <ListaCategorias categorias={categorias} catParticipantes={catParticipantes} setCatParticipantes={setCatParticipantes}
+          catVisibilidad={catVisibilidad} setCatVisibilidad={setCatVisibilidad} soloVisibilidad={publicado} />
+      </div>
+      <BotonGuardarParticipantes hayCambios={hayCambios} guardando={guardando} onClick={onGuardar}
+        texto={publicado ? "Guardar tablas visibles" : `Guardar · ${grupos.length} grupo${grupos.length !== 1 ? "s" : ""} · ${clubsEnGrupos.length} club${clubsEnGrupos.length !== 1 ? "es" : ""} · ${nCats} categoría${nCats !== 1 ? "s" : ""}`} />
     </>
   );
 }
 
-function GrupoCard({ grupo, clubes, clubsDisponibles, onRenombrar, onAgregarClub, onQuitarClub, onEliminar }) {
-  const [clubSel,    setClubSel]    = useState("");
+function GrupoCard({ grupo, clubes, bloqueado, onRenombrar, onAlternarClub, onEliminar }) {
   const [editNombre, setEditNombre] = useState(false);
   const [nombre,     setNombre]     = useState(grupo.nombre);
+  const [abierto,    setAbierto]    = useState(!bloqueado && (grupo.clubes || []).length === 0);
+  const propios = grupo.clubes || [];
+  const mostrar = abierto ? clubes : clubes.filter(c => propios.includes(c.docId));
 
   return (
     <Card>
-      <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-        {/* Encabezado */}
+      <div style={{ padding: "10px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           {editNombre ? (
-            <input
-              autoFocus
-              value={nombre}
-              onChange={e => setNombre(e.target.value)}
+            <input autoFocus value={nombre} onChange={e => setNombre(e.target.value)}
               onBlur={() => { onRenombrar(nombre); setEditNombre(false); }}
               onKeyDown={e => { if (e.key === "Enter") { onRenombrar(nombre); setEditNombre(false); } }}
-              style={{ flex: 1, border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 10px", fontSize: 13, fontWeight: 700, outline: "none", background: "#f0fdf4" }}
-            />
+              style={{ flex: 1, border: "1px solid #d1fae5", borderRadius: 8, padding: "5px 10px", fontSize: 14, fontWeight: 700, outline: "none" }} />
           ) : (
-            <span style={{ flex: 1, fontSize: 14, fontWeight: 700, color: "#111827" }}>{grupo.nombre}</span>
+            <span style={{ flex: 1, fontSize: 14, fontWeight: 700, color: "#111827" }}>
+              {grupo.nombre} <span style={{ fontSize: 11, fontWeight: 500, color: "#6b7280" }}>· {propios.length} club{propios.length !== 1 ? "es" : ""}</span>
+            </span>
           )}
-          <button onClick={() => setEditNombre(true)}
-            style={{ background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#6b7280", padding: "2px 4px" }} title="Renombrar">✏️</button>
-          <button onClick={onEliminar}
-            style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, color: "#dc2626", padding: "2px 4px" }} title="Eliminar grupo">🗑</button>
+          {!bloqueado && (
+            <>
+              <button onClick={() => setAbierto(a => !a)}
+                style={{ background: "none", border: "1px solid #bbf7d0", borderRadius: 6, color: "#15803d", cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "3px 8px" }}>
+                {abierto ? "Listo" : "Elegir clubes"}
+              </button>
+              <button onClick={() => setEditNombre(true)} title="Cambiar nombre"
+                style={{ background: "none", border: "none", cursor: "pointer", fontSize: 13 }}>✏️</button>
+              <button onClick={onEliminar} title="Quitar grupo"
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16 }}>✕</button>
+            </>
+          )}
         </div>
-
-        {/* Clubes del grupo */}
-        {(grupo.clubes || []).map(clubId => {
-          const club = clubes.find(c => c.docId === clubId);
-          if (!club) return null;
+        {mostrar.length === 0 && (
+          <div style={{ fontSize: 12, color: "#9ca3af", padding: "4px 0" }}>{abierto ? "No quedan clubes sin grupo" : "Sin clubes todavía"}</div>
+        )}
+        {mostrar.map(club => {
+          const m = propios.includes(club.docId);
           return (
-            <div key={clubId} style={{ display: "flex", alignItems: "center", gap: 8, paddingLeft: 4 }}>
-              <LogoClub club={club} size={28} />
+            <div key={club.docId} onClick={abierto ? () => onAlternarClub(club.docId) : undefined}
+              style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", cursor: abierto ? "pointer" : "default", opacity: m ? 1 : 0.55 }}>
+              {abierto && <Tilde marcado={m} />}
+              <LogoClub club={club} size={24} />
               <span style={{ flex: 1, fontSize: 13, color: "#111827", fontWeight: 500 }}>{club.nombre}</span>
-              <button onClick={() => onQuitarClub(clubId)}
-                style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16, lineHeight: 1, padding: "2px 4px" }}>×</button>
             </div>
           );
         })}
-
-        {/* Selector para agregar club */}
-        <div style={{ display: "flex", gap: 6 }}>
-          <select value={clubSel} onChange={e => setClubSel(e.target.value)}
-            style={{ flex: 1, border: "1px solid #d1fae5", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: clubSel ? "#111827" : "#9ca3af", background: "#f0fdf4", outline: "none" }}>
-            <option value="">— Agregar club —</option>
-            {clubsDisponibles.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
-          </select>
-          <button
-            onClick={() => { if (clubSel) { onAgregarClub(clubSel); setClubSel(""); } }}
-            disabled={!clubSel}
-            style={{ background: clubSel ? "#1a3a2a" : "#d1fae5", color: clubSel ? "#4ade80" : "#9ca3af", border: "none", borderRadius: 8, padding: "7px 12px", cursor: clubSel ? "pointer" : "not-allowed", fontSize: 13, fontWeight: 700 }}>
-            +
-          </button>
-        </div>
       </div>
     </Card>
   );

@@ -6,7 +6,7 @@ import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, Seccio
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { HistorialModal } from "../registro";
 import { useReglasZona } from "../reglasZona";
-import FixturePorCruce, { hayAlgunResultado, proximaFecha } from "./FixturePorCruce";
+import FixtureFechas, { hayAlgunResultado } from "./FixturePorCruce";
 import { usePuedeAca, CompetenciaActualContext } from "../permisos";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
@@ -438,27 +438,16 @@ function ManualFixtureEditor({ clubes, fechasManual, setFechasManual, totalReale
 // ══════════════════════════════════════════════════════════════════════════════
 function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFixture }) {
   const puedeArmar = usePuedeAca()("armado");
-  const [catSelId,      setCatSelId]      = useState(categorias[0]?.docId || "");
-  const [partidos,      setPartidos]      = useState([]);
-  const [cargando,      setCargando]      = useState(false);
-  const [jornadaSel,    setJornadaSel]    = useState(1);
-  const [modalGoles,    setModalGoles]    = useState(null);
   const [hayResultados, setHayResultados] = useState(null);
   const [modalConfEdit, setModalConfEdit] = useState(false);
   const [editando,      setEditando]      = useState(false);
   const [exportando,    setExportando]    = useState(false);
   const [errorExport,   setErrorExport]   = useState("");
-  const [vista,         setVista]         = useState(() => localStorage.getItem("fixture-vista") || "cruce");
-  function elegirVista(v) { setVista(v); localStorage.setItem("fixture-vista", v); }
 
   useEffect(() => {
     verificarResultados();
   }, []);
 
-  // Carga partidos cuando cambia la categoría seleccionada
-  useEffect(() => {
-    if (catSelId && vista === "categoria") cargarPartidos(catSelId);
-  }, [catSelId, vista]);
 
   async function verificarResultados() {
     // Ante la duda se asume que hay resultados (así no se ofrece borrar el fixture)
@@ -484,23 +473,6 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
     finally { setEditando(false); setModalConfEdit(false); }
   }
 
-  async function cargarPartidos(catId) {
-    setCargando(true);
-    const snap = await getDocs(collection(doc(collection(zonaRef, "categorias"), catId), "partidos"));
-    const items = snap.docs.map(d => ({ docId: d.id, ...d.data() })).sort((a, b) => a.jornada - b.jornada || (a.orden ?? 0) - (b.orden ?? 0));
-    setPartidos(items);
-    setJornadaSel(proximaFecha(items));
-    setCargando(false);
-  }
-
-  async function guardarResultado(partido, datos) {
-    const pDoc = doc(collection(doc(collection(zonaRef, "categorias"), catSelId), "partidos"), partido.docId);
-    await updateDoc(pDoc, datos);
-    setPartidos(ps => ps.map(p => p.docId === partido.docId ? { ...p, ...datos } : p));
-    // Actualizar el partido dentro del modal de goles si está abierto
-    setModalGoles(prev => prev?.docId === partido.docId ? { ...prev, ...datos } : prev);
-  }
-
   async function exportarFixture() {
     setExportando(true); setErrorExport("");
     try {
@@ -511,9 +483,6 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
 
   if (categorias.length === 0) return <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Este torneo no tiene categorías configuradas" />;
 
-  const jornadaNumbers = [...new Set(partidos.map(p => p.jornada))].sort((a, b) => a - b);
-  const partidosFecha  = partidos.filter(p => p.jornada === jornadaSel)
-    .sort((a, b) => (a.esLibre ? 1 : 0) - (b.esLibre ? 1 : 0));
 
   return (
     <>
@@ -543,77 +512,8 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
         </div>
       )}
 
-      <SelectorVista vista={vista} onChange={elegirVista} />
+      <FixtureFechas zonaRef={zonaRef} categorias={categorias} clubes={clubes} ligaId={ligaId} idaYVuelta={!!zona.idaYVuelta} />
 
-      {vista === "cruce" && (
-        <FixturePorCruce zonaRef={zonaRef} categorias={categorias} clubes={clubes} ligaId={ligaId} />
-      )}
-
-      {vista === "categoria" && <>
-      {/* Selector de categoría */}
-      {categorias.length > 1 && (
-        <Campo label="Categoría">
-          <SelectAdmin value={catSelId} onChange={e => setCatSelId(e.target.value)}>
-            {categorias.map(cat => <option key={cat.docId} value={cat.docId}>{cat.nombre}</option>)}
-          </SelectAdmin>
-        </Campo>
-      )}
-
-      {cargando ? <Spinner /> : (
-        <>
-          {/* Selector de fecha */}
-          {jornadaNumbers.length > 0 && (
-            <Campo label="Fecha">
-              <SelectAdmin value={jornadaSel} onChange={e => setJornadaSel(Number(e.target.value))}>
-                {jornadaNumbers.map(j => {
-                  const pj      = partidos.filter(p => p.jornada === j);
-                  const fl      = pj[0]?.fecha ? ` — ${fechaLeg(pj[0].fecha)}` : "";
-                  const jugados = pj.filter(p => !p.esLibre && p.jugado).length;
-                  const total   = pj.filter(p => !p.esLibre).length;
-                  const sinGoles = pj.filter(p => !p.esLibre && p.jugado && (p.goles || []).reduce((s, g) => s + (g.cantidad || 1), 0) !== (p.golesLocal ?? 0) + (p.golesVisitante ?? 0)).length;
-                  return (
-                    <option key={j} value={j}>
-                      Fecha {j}{fl} ({jugados}/{total}){sinGoles > 0 ? " ⚠️" : ""}
-                    </option>
-                  );
-                })}
-              </SelectAdmin>
-            </Campo>
-          )}
-
-          {/* Header de la fecha */}
-          {partidosFecha.length > 0 && (
-            <SeccionLabel>
-              Fecha {jornadaSel}{partidosFecha[0]?.fecha ? ` — ${fechaLeg(partidosFecha[0].fecha)}` : ""}
-            </SeccionLabel>
-          )}
-
-          {/* Partidos de la fecha */}
-          {partidosFecha.map(p => p.esLibre
-            ? <LibreRow key={p.docId} partido={p} clubes={clubes} />
-            : <PartidoRowInline
-                key={p.docId}
-                partido={p}
-                clubes={clubes}
-                onGuardar={datos => guardarResultado(p, datos)}
-                onAbrirGoles={() => setModalGoles(partidos.find(x => x.docId === p.docId))}
-                ruta={`${zonaRef.path}/categorias/${catSelId}/partidos/${p.docId}`}
-              />
-          )}
-        </>
-      )}
-      </>}
-
-      {modalGoles && (
-        <GolesModal
-          partido={modalGoles}
-          clubes={clubes}
-          ligaId={ligaId}
-          catId={catSelId}
-          onGuardar={async d => { await guardarResultado(modalGoles, d); setModalGoles(null); }}
-          onClose={() => setModalGoles(null)}
-        />
-      )}
 
       {modalConfEdit && (
         <Modal titulo="¿Editar fixture?" onClose={() => setModalConfEdit(false)}>
@@ -660,20 +560,6 @@ export function BotonAleatorio({ onClick }) {
   );
 }
 
-// Cargar por cruce de clubes (todas las categorías juntas) o por categoría
-export function SelectorVista({ vista, onChange }) {
-  return (
-    <div style={{ display: "flex", background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, padding: 3, gap: 3 }}>
-      {[["cruce", "Por cruce de clubes"], ["categoria", "Por categoría"]].map(([v, label]) => (
-        <button key={v} onClick={() => onChange(v)}
-          style={{ flex: 1, border: "none", borderRadius: 8, padding: "7px 8px", cursor: "pointer", fontSize: 12, fontWeight: 700,
-            background: vista === v ? "#1a3a2a" : "transparent", color: vista === v ? "#4ade80" : "#6b7280" }}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 // ── Fila partido inline ───────────────────────────────────────────────────────
 export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, ruta }) {

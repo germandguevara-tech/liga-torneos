@@ -248,7 +248,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones" }] : []),
   ];
   const tabVisible = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
-  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes";
+  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes" || (tabVisible === "fixture" && zonaPublicada);
 
   return (
     <ReglasZonaContext.Provider value={woGuardado}>

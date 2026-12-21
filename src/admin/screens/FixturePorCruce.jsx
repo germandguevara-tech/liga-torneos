@@ -1,19 +1,20 @@
 import { useState, useEffect, useMemo } from "react";
 import { collection, getDocs, writeBatch, query, where, limit } from "firebase/firestore";
 import { db } from "../../firebase";
-import { Card, Spinner, EmptyState, SeccionLabel } from "../AdminUI";
+import { Card, Spinner, EmptyState } from "../AdminUI";
 import { HistorialModal } from "../registro";
 import { usePuedeAca } from "../permisos";
 import { useReglasZona } from "../reglasZona";
 import { leerPartidosCategoria } from "../../partidosResumen";
-import { GolesModal } from "./FixtureAdmin";
+import { GolesModal, PartidoRowInline, LibreRow } from "./FixtureAdmin";
 
-// Carga de resultados "por cruce": se elige la fecha y se ve cada partido entre dos
-// clubes con todas sus categorías juntas (todas las categorías comparten el fixture).
+// Fixture publicado: arriba tres filas de botones (categoría, rueda, fecha) y abajo la fecha
+// entera. "Todas" muestra cada cruce de clubes con todas sus categorías (en la compu, una
+// planilla: cruces en filas, categorías en columnas) y se guarda una vez por fecha.
 // También: cambiar el día de una fecha, postergar o reprogramar un cruce e invertir la
 // localía de un cruce sin jugar. Nada de esto cambia cómo se armó el fixture.
 
-// ── Utilidades (también las usa la vista por categoría) ─────────────────────────────
+// ── Utilidades ──────────────────────────────────────────────────────────────────────
 
 // ¿Hay algún resultado cargado? Una lectura por categoría.
 export async function hayAlgunResultado(zonaRef, catIds) {
@@ -39,6 +40,18 @@ export function fechaLeg(iso) {
   return `${d}/${m}/${y}`;
 }
 
+function useAncho() {
+  const mq = "(min-width: 900px)";
+  const [ancho, setAncho] = useState(() => window.matchMedia(mq).matches);
+  useEffect(() => {
+    const m = window.matchMedia(mq);
+    const f = () => setAncho(m.matches);
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return ancho;
+}
+
 function LogoMini({ club, size = 22 }) {
   if (!club) return <div style={{ width: size, height: size, borderRadius: "50%", background: "#f0fdf4", flexShrink: 0 }} />;
   if (club.logoUrl) return <img src={club.logoUrl} alt={club.nombre} style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1px solid #dcfce7" }} />;
@@ -61,21 +74,57 @@ async function escribir(cambios) {
   }
 }
 
-// ── Vista principal ─────────────────────────────────────────────────────────────────
-export default function FixturePorCruce({ zonaRef, categorias, clubes, ligaId, grupoId }) {
-  const puedeAca   = usePuedeAca();
-  const puedeArmar = puedeAca("armado");
+// ── Filas de botones ────────────────────────────────────────────────────────────────
 
-  const [resumen,    setResumen]    = useState(null);   // partidos de todas las categorías (para la lista de fechas)
+export function FilaBotones({ etiqueta, children }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+      <span style={{ width: 66, flexShrink: 0, fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.4 }}>{etiqueta}</span>
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, minWidth: 0, flex: 1 }}>{children}</div>
+    </div>
+  );
+}
+
+export function Chip({ activo, onClick, children, title }) {
+  return (
+    <button onClick={onClick} title={title}
+      style={{ flexShrink: 0, whiteSpace: "nowrap", border: activo ? "1px solid #1a3a2a" : "1px solid #d1fae5", borderRadius: 20, padding: "6px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700,
+        background: activo ? "#1a3a2a" : "#fff", color: activo ? "#4ade80" : "#374151" }}>
+      {children}
+    </button>
+  );
+}
+
+const TONO_FECHA = {
+  completa:  { background: "#dcfce7", color: "#166534", border: "1px solid #86efac" },
+  parcial:   { background: "#fef9c3", color: "#854d0e", border: "1px solid #fde047" },
+  pendiente: { background: "#f3f4f6", color: "#6b7280", border: "1px solid #e5e7eb" },
+};
+
+function estadoFecha(ps) {
+  const reales = ps.filter(p => !p.esLibre);
+  const jugados = reales.filter(p => p.jugado).length;
+  if (reales.length && jugados === reales.length) return "completa";
+  if (jugados > 0 || reales.some(p => p.postergado || p.fechaReprogramada)) return "parcial";
+  return "pendiente";
+}
+
+// ── Vista principal ─────────────────────────────────────────────────────────────────
+export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, grupoId, idaYVuelta }) {
+  const puedeArmar = usePuedeAca()("armado");
+  const ancho = useAncho();
+
+  const [resumen,    setResumen]    = useState(null);   // partidos de todas las categorías (para los botones de fecha)
+  const [catSel,     setCatSel]     = useState("todas");
   const [jornadaSel, setJornadaSel] = useState(null);
   const [partidos,   setPartidos]   = useState(null);   // { catId: [partidos de la fecha] }, leídos directo de la base
   const [cargando,   setCargando]   = useState(false);
-  const [editDia,    setEditDia]    = useState(null);   // fecha nueva de la jornada (texto) o null
+  const [sinGuardar, setSinGuardar] = useState(0);
+  const [editDia,    setEditDia]    = useState(null);
   const [guardandoDia, setGuardandoDia] = useState(false);
 
   const filtrar = lista => grupoId ? lista.filter(p => p.grupoId === grupoId) : lista;
 
-  // Lista de fechas: del resumen (una lectura por categoría)
   useEffect(() => {
     let vivo = true;
     Promise.all(categorias.map(c => leerPartidosCategoria(zonaRef, c.docId).then(ps => filtrar(ps).map(p => ({ ...p, catId: c.docId })))))
@@ -89,7 +138,6 @@ export default function FixturePorCruce({ zonaRef, categorias, clubes, ligaId, g
     return () => { vivo = false; };
   }, [zonaRef.path, grupoId, categorias.map(c => c.docId).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Partidos de la fecha elegida: directo de la base (para editar siempre lo último)
   async function cargarFecha(j) {
     setCargando(true);
     try {
@@ -102,9 +150,20 @@ export default function FixturePorCruce({ zonaRef, categorias, clubes, ligaId, g
       setCargando(false);
     }
   }
-  useEffect(() => { if (jornadaSel != null) { setEditDia(null); cargarFecha(jornadaSel); } }, [jornadaSel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (jornadaSel != null) { setEditDia(null); setSinGuardar(0); cargarFecha(jornadaSel); } }, [jornadaSel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Cambios guardados: se reflejan en la fecha y en el resumen (para la lista de fechas)
+  // Aviso al cerrar o recargar la página con resultados sin guardar
+  useEffect(() => {
+    if (!sinGuardar) return;
+    const f = e => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", f);
+    return () => window.removeEventListener("beforeunload", f);
+  }, [sinGuardar]);
+
+  function puedeSalir() {
+    return !sinGuardar || window.confirm(`Tenés ${sinGuardar} resultado${sinGuardar !== 1 ? "s" : ""} sin guardar. ¿Salir sin guardar?`);
+  }
+
   function aplicar(cambios) {
     const porId = Object.fromEntries(cambios.map(([ref, datos]) => [ref.path, datos]));
     setPartidos(prev => Object.fromEntries(Object.entries(prev).map(([cat, ps]) => [cat, ps.map(p => porId[p.ref.path] ? { ...p, ...porId[p.ref.path] } : p)])));
@@ -114,14 +173,24 @@ export default function FixturePorCruce({ zonaRef, categorias, clubes, ligaId, g
     }));
   }
 
-  const jornadas = useMemo(() => {
-    if (!resumen) return [];
-    const js = [...new Set(resumen.filter(p => !p.esLibre).map(p => p.jornada))].sort((a, b) => a - b);
-    return js.map(j => {
-      const ps = resumen.filter(p => p.jornada === j && !p.esLibre);
-      return { j, fecha: resumen.find(p => p.jornada === j && p.fecha)?.fecha || "", jugados: ps.filter(p => p.jugado).length, total: ps.length, postergados: new Set(ps.filter(p => p.postergado && !p.jugado).map(p => p.orden ?? p.docId)).size };
-    });
-  }, [resumen]);
+  // Fechas y ruedas
+  const jornadas = useMemo(() => resumen ? [...new Set(resumen.filter(p => !p.esLibre).map(p => p.jornada))].sort((a, b) => a - b) : [], [resumen]);
+  const hayRuedas = idaYVuelta && jornadas.length > 1;
+  const mitad = Math.ceil(jornadas.length / 2);
+  const ruedaDe = j => (hayRuedas && jornadas.indexOf(j) >= mitad) ? 2 : 1;
+  const ruedaSel = jornadaSel != null ? ruedaDe(jornadaSel) : 1;
+  const jornadasRueda = hayRuedas ? (ruedaSel === 1 ? jornadas.slice(0, mitad) : jornadas.slice(mitad)) : jornadas;
+
+  const delaCat = ps => catSel === "todas" ? ps : ps.filter(p => p.catId === catSel);
+
+  function elegirRueda(r) {
+    if (r === ruedaSel || !puedeSalir()) return;
+    const lista = r === 1 ? jornadas.slice(0, mitad) : jornadas.slice(mitad);
+    const prox = proximaFecha(delaCat(resumen).filter(p => lista.includes(p.jornada)));
+    setJornadaSel(lista.includes(prox) ? prox : lista[0]);
+  }
+  function elegirFecha(j) { if (j !== jornadaSel && puedeSalir()) setJornadaSel(j); }
+  function elegirCat(c) { if (c !== catSel && puedeSalir()) { setCatSel(c); setSinGuardar(0); } }
 
   // Cruces de la fecha: el mismo partido de clubes en cada categoría (mismo "orden" del fixture)
   const { cruces, libres } = useMemo(() => {
@@ -140,8 +209,8 @@ export default function FixturePorCruce({ zonaRef, categorias, clubes, ligaId, g
     return { cruces: lista, libres: [...libres.entries()] };
   }, [partidos, categorias]);
 
-  const infoFecha = jornadas.find(x => x.j === jornadaSel);
   const todosDeLaFecha = partidos ? Object.values(partidos).flat() : [];
+  const diaFecha = todosDeLaFecha.find(p => p.fecha)?.fecha || "";
 
   async function guardarDia() {
     setGuardandoDia(true);
@@ -160,29 +229,50 @@ export default function FixturePorCruce({ zonaRef, categorias, clubes, ligaId, g
   if (!resumen || jornadaSel == null) return <Spinner />;
   if (jornadas.length === 0) return <EmptyState emoji="📋" titulo="Sin partidos" descripcion="Todavía no hay partidos en este fixture" />;
 
-  const idx = jornadas.findIndex(x => x.j === jornadaSel);
+  const delaFechaCat = delaCat(todosDeLaFecha).filter(p => !p.esLibre);
+  const cargados = delaFechaCat.filter(p => p.jugado).length;
 
   return (
     <>
-      {/* Elegir fecha */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <button style={{ ...btnChico, fontSize: 14, padding: "6px 11px" }} disabled={idx <= 0} onClick={() => setJornadaSel(jornadas[idx - 1].j)}>‹</button>
-        <select value={jornadaSel} onChange={e => setJornadaSel(Number(e.target.value))}
-          style={{ flex: 1, border: "1.5px solid #d1fae5", borderRadius: 10, padding: "9px 12px", fontSize: 13, fontWeight: 600, color: "#111827", background: "#fff", outline: "none" }}>
-          {jornadas.map(x => (
-            <option key={x.j} value={x.j}>
-              Fecha {x.j}{x.fecha ? ` — ${fechaLeg(x.fecha)}` : ""} ({x.jugados}/{x.total}){x.postergados ? ` · ${x.postergados} postergado${x.postergados !== 1 ? "s" : ""}` : ""}
-            </option>
-          ))}
-        </select>
-        <button style={{ ...btnChico, fontSize: 14, padding: "6px 11px" }} disabled={idx >= jornadas.length - 1} onClick={() => setJornadaSel(jornadas[idx + 1].j)}>›</button>
+      {/* Las tres filas */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, padding: "10px 12px" }}>
+        {categorias.length > 1 && (
+          <FilaBotones etiqueta="Categoría">
+            <Chip activo={catSel === "todas"} onClick={() => elegirCat("todas")} title="Todas las categorías, por cruce de clubes">Todas</Chip>
+            {categorias.map(c => <Chip key={c.docId} activo={catSel === c.docId} onClick={() => elegirCat(c.docId)}>{c.nombre}</Chip>)}
+          </FilaBotones>
+        )}
+        {hayRuedas && (
+          <FilaBotones etiqueta="Rueda">
+            <Chip activo={ruedaSel === 1} onClick={() => elegirRueda(1)}>1ª rueda</Chip>
+            <Chip activo={ruedaSel === 2} onClick={() => elegirRueda(2)}>2ª rueda</Chip>
+          </FilaBotones>
+        )}
+        <FilaBotones etiqueta="Fecha">
+          {jornadasRueda.map(j => {
+            const ps = delaCat(resumen).filter(p => p.jornada === j);
+            const tono = TONO_FECHA[estadoFecha(ps)];
+            const dia = resumen.find(p => p.jornada === j && p.fecha)?.fecha;
+            const sel = j === jornadaSel;
+            return (
+              <button key={j} onClick={() => elegirFecha(j)} title={`Fecha ${j}${dia ? " — " + fechaLeg(dia) : ""}`}
+                style={{ ...tono, flexShrink: 0, width: 34, height: 34, borderRadius: "50%", cursor: "pointer", fontSize: 13, fontWeight: 800,
+                  outline: sel ? "2px solid #1a3a2a" : "none", outlineOffset: 2, margin: 2 }}>
+                {j}
+              </button>
+            );
+          })}
+        </FilaBotones>
       </div>
 
-      {/* Día de la fecha */}
+      {/* Encabezado de la fecha */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <SeccionLabel>Fecha {jornadaSel}{infoFecha?.fecha ? ` — ${fechaLeg(infoFecha.fecha)}` : " — sin día"}</SeccionLabel>
+        <span style={{ fontSize: 14, fontWeight: 800, color: "#1a3a2a" }}>
+          Fecha {jornadaSel}{diaFecha ? ` — ${fechaLeg(diaFecha)}` : " — sin día"}
+        </span>
+        <span style={{ fontSize: 12, color: "#6b7280" }}>{cargados}/{delaFechaCat.length} cargados</span>
         {puedeArmar && editDia === null && (
-          <button style={btnChico} onClick={() => setEditDia(infoFecha?.fecha || "")}>📅 Cambiar día</button>
+          <button style={btnChico} onClick={() => setEditDia(diaFecha)}>📅 Cambiar día</button>
         )}
         {editDia !== null && (
           <>
@@ -197,80 +287,94 @@ export default function FixturePorCruce({ zonaRef, categorias, clubes, ligaId, g
         )}
       </div>
 
-      {cargando || !partidos ? <Spinner /> : (
-        <>
-          {cruces.map(cr => (
-            <CruceCard key={`${jornadaSel}-${cr.clave}`} cruce={cr} categorias={categorias} clubes={clubes} ligaId={ligaId} zonaRef={zonaRef} onAplicar={aplicar} />
-          ))}
-          {libres.map(([id, nombre]) => {
-            const club = clubes.find(c => c.docId === id);
-            return (
-              <div key={id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px" }}>
-                <LogoMini club={club} size={20} />
-                <span style={{ fontSize: 12, color: "#374151" }}>{club?.nombre || nombre}</span>
-                <span style={{ fontSize: 11, fontWeight: 700, background: "#fef9c3", color: "#854d0e", padding: "2px 8px", borderRadius: 20 }}>LIBRE</span>
-              </div>
-            );
-          })}
-        </>
+      {cargando || !partidos ? <Spinner /> : catSel === "todas" ? (
+        <FechaTodas key={jornadaSel} cruces={cruces} libres={libres} categorias={categorias} clubes={clubes} ligaId={ligaId}
+          onAplicar={aplicar} ancho={ancho} onSinGuardar={setSinGuardar} />
+      ) : (
+        <FechaCategoria partidos={partidos[catSel] || []} catId={catSel} clubes={clubes} ligaId={ligaId}
+          zonaRef={zonaRef} onAplicar={aplicar} ancho={ancho} />
       )}
     </>
   );
 }
 
-// ── Un cruce: los dos clubes y una fila por categoría ─────────────────────────────────
+// ── Una categoría: las filas de siempre ──────────────────────────────────────────────
+function FechaCategoria({ partidos, catId, clubes, ligaId, zonaRef, onAplicar, ancho }) {
+  const [goles, setGoles] = useState(null);
+  const lista = [...partidos].sort((a, b) => (a.esLibre ? 1 : 0) - (b.esLibre ? 1 : 0) || (a.orden ?? 0) - (b.orden ?? 0));
+  async function guardar(p, datos) {
+    const cambios = [[p.ref, datos]];
+    await escribir(cambios);
+    onAplicar(cambios);
+  }
+  if (!lista.length) return <EmptyState emoji="📋" titulo="Sin partidos" descripcion="Esta categoría no tiene partidos en esta fecha" />;
+  return (
+    <>
+      <div style={ancho ? { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10, alignItems: "start" } : { display: "flex", flexDirection: "column" }}>
+        {lista.map(p => p.esLibre
+          ? <LibreRow key={p.docId} partido={p} clubes={clubes} />
+          : <PartidoRowInline key={p.docId} partido={p} clubes={clubes}
+              onGuardar={datos => guardar(p, datos)}
+              onAbrirGoles={() => setGoles(p.docId)}
+              ruta={`${zonaRef.path}/categorias/${catId}/partidos/${p.docId}`} />
+        )}
+      </div>
+      {goles && (
+        <GolesModal partido={partidos.find(p => p.docId === goles)} clubes={clubes} ligaId={ligaId} catId={catId}
+          onGuardar={async d => { await guardar(partidos.find(p => p.docId === goles), d); setGoles(null); }}
+          onClose={() => setGoles(null)} />
+      )}
+    </>
+  );
+}
+
+// ── Todas: cruces con todas sus categorías, un solo Guardar ───────────────────────────
 function estadoInicial(p) {
-  if (!p) return null;
   return {
     gl:   p.jugado && !p.perdidoAmbos && p.golesLocal     != null ? String(p.golesLocal)     : "",
     gv:   p.jugado && !p.perdidoAmbos && p.golesVisitante != null ? String(p.golesVisitante) : "",
     modo: p.jugado ? (p.perdidoAmbos ? "ambos" : p.wo === "local" ? "wo-local" : p.wo === "visitante" ? "wo-visitante" : "") : "",
   };
 }
+const igual = (a, b) => a.gl === b.gl && a.gv === b.gv && a.modo === b.modo;
 
-function CruceCard({ cruce, categorias, clubes, ligaId, zonaRef, onAplicar }) {
+function FechaTodas({ cruces, libres, categorias, clubes, ligaId, onAplicar, ancho, onSinGuardar }) {
   const puedeAca       = usePuedeAca();
   const puedeResultado = puedeAca("resultados");
-  const puedePlanilla  = puedeAca("goleadores") || puedeAca("tarjetas");
-  const puedeArmar     = puedeAca("armado");
   const reglas         = useReglasZona();
 
-  const cats = categorias.filter(c => cruce.porCat[c.docId]);
-  const [filas, setFilas] = useState(() => Object.fromEntries(cats.map(c => [c.docId, estadoInicial(cruce.porCat[c.docId])])));
+  const todos = cruces.flatMap(cr => Object.values(cr.porCat));
+  const [filas, setFilas] = useState(() => Object.fromEntries(todos.map(p => [p.ref.path, estadoInicial(p)])));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
-  const [goles, setGoles] = useState(null);       // catId con el modal de goles abierto
+  const [goles, setGoles] = useState(null);       // partido con el modal de goles abierto
   const [historial, setHistorial] = useState(null);
-  const [menu, setMenu] = useState(false);
-  const [reprogramar, setReprogramar] = useState(null); // texto de fecha o null
 
-  const lClub = clubes.find(c => c.docId === cruce.localId);
-  const vClub = clubes.find(c => c.docId === cruce.visitanteId);
-  const partidosCruce = cats.map(c => cruce.porCat[c.docId]);
-  const algunoJugado  = partidosCruce.some(p => p.jugado);
-  const postergado    = partidosCruce.some(p => p.postergado && !p.jugado);
-  const reprog        = partidosCruce.find(p => p.fechaReprogramada && !p.jugado)?.fechaReprogramada;
+  const fila = p => filas[p.ref.path] || estadoInicial(p);
+  const cambiados = todos.filter(p => !igual(fila(p), estadoInicial(p)));
+  const esCambiado = p => cambiados.includes(p);
+  useEffect(() => { onSinGuardar(cambiados.length); }, [cambiados.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cambiadas = cats.filter(c => JSON.stringify(filas[c.docId]) !== JSON.stringify(estadoInicial(cruce.porCat[c.docId])));
+  const catsUsadas = categorias.filter(c => cruces.some(cr => cr.porCat[c.docId]));
+  const nombreCat = id => categorias.find(c => c.docId === id)?.nombre || "";
 
-  function setFila(catId, cambio) {
+  function setFila(p, cambio) {
     setError("");
-    setFilas(prev => ({ ...prev, [catId]: { ...prev[catId], ...cambio } }));
+    setFilas(prev => ({ ...prev, [p.ref.path]: { ...(prev[p.ref.path] || estadoInicial(p)), ...cambio } }));
   }
-  function elegirModo(catId, modo) {
+  function elegirModo(p, modo) {
     const g = String(reglas.woGoles ?? 2);
-    if (modo === "wo-local")     setFila(catId, { modo, gl: "0", gv: g });
-    else if (modo === "wo-visitante") setFila(catId, { modo, gl: g, gv: "0" });
-    else if (modo === "ambos")   setFila(catId, { modo, gl: "", gv: "" });
-    else setFila(catId, { modo });
+    if (modo === "wo-local")          setFila(p, { modo, gl: "0", gv: g });
+    else if (modo === "wo-visitante") setFila(p, { modo, gl: g, gv: "0" });
+    else if (modo === "ambos")        setFila(p, { modo, gl: "", gv: "" });
+    else                              setFila(p, { modo });
   }
 
-  // Lo que se guarda en cada partido según la fila
-  function datosDe(catId) {
-    const f = filas[catId], p = cruce.porCat[catId];
+  function datosDe(p) {
+    const f = fila(p);
     if (f.modo === "ambos") return { jugado: true, golesLocal: 0, golesVisitante: 0, perdidoAmbos: true, wo: null, woDescuento: null, postergado: false };
     const llenos = f.gl !== "" && f.gv !== "";
-    if (!llenos && (f.gl !== "" || f.gv !== "")) throw new Error(`Falta un resultado en ${categorias.find(c => c.docId === catId)?.nombre}.`);
+    if (!llenos && (f.gl !== "" || f.gv !== "")) throw new Error(`Falta un resultado: ${p.localNombre} vs ${p.visitanteNombre}, ${nombreCat(p.catId)}.`);
     if (!llenos) return { jugado: false, golesLocal: null, golesVisitante: null, perdidoAmbos: false, wo: null, woDescuento: null, goles: [], tarjetas: [] };
     const wo = f.modo === "wo-local" ? "local" : f.modo === "wo-visitante" ? "visitante" : null;
     return {
@@ -281,11 +385,9 @@ function CruceCard({ cruce, categorias, clubes, ligaId, zonaRef, onAplicar }) {
 
   async function guardar() {
     let cambios;
-    try {
-      cambios = cambiadas.map(c => [cruce.porCat[c.docId].ref, datosDe(c.docId)]);
-    } catch (e) { setError(e.message); return; }
-    // Si se borra un resultado que tenía goles o tarjetas cargados, se pregunta
-    const pierde = cambios.filter(([, d], i) => d.jugado === false && ((cruce.porCat[cambiadas[i].docId].goles || []).length || (cruce.porCat[cambiadas[i].docId].tarjetas || []).length));
+    try { cambios = cambiados.map(p => [p.ref, datosDe(p)]); }
+    catch (e) { setError(e.message); return; }
+    const pierde = cambiados.filter((p, i) => cambios[i][1].jugado === false && ((p.goles || []).length || (p.tarjetas || []).length));
     if (pierde.length && !window.confirm("Vas a borrar resultados que tienen goles o tarjetas cargados. ¿Seguir?")) return;
     setGuardando(true);
     try {
@@ -298,33 +400,156 @@ function CruceCard({ cruce, categorias, clubes, ligaId, zonaRef, onAplicar }) {
     }
   }
 
-  // Calendario del cruce (solo los partidos sin jugar)
-  async function cambiarCalendario(datos) {
-    setMenu(false);
-    const cambios = partidosCruce.filter(p => !p.jugado).map(p => [p.ref, datos(p)]);
-    if (!cambios.length) return;
-    try {
-      await escribir(cambios);
-      onAplicar(cambios);
-    } catch (e) { setError("No se pudo cambiar: " + e.message); }
-  }
-  const postergar     = () => cambiarCalendario(() => ({ postergado: true, fechaReprogramada: "" }));
-  const quitarPostergacion = () => cambiarCalendario(() => ({ postergado: false, fechaReprogramada: "" }));
-  async function guardarReprogramacion() {
-    await cambiarCalendario(() => ({ postergado: false, fechaReprogramada: reprogramar || "" }));
-    setReprogramar(null);
-  }
-  async function invertir() {
-    if (algunoJugado) return;
-    if (!window.confirm(`¿Invertir la localía? Va a quedar ${cruce.visitanteNombre || vClub?.nombre} de local en todas las categorías de este cruce.`)) return;
-    await cambiarCalendario(p => ({ localId: p.visitanteId, visitanteId: p.localId, localNombre: p.visitanteNombre ?? "", visitanteNombre: p.localNombre ?? "" }));
-  }
-
-  const inp = { width: 38, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px 2px", fontSize: 14, fontWeight: 700, color: "#111827", background: "#fff", outline: "none" };
+  const props = { fila, setFila, elegirModo, esCambiado, puedeResultado, clubes, onGoles: setGoles, onHistorial: setHistorial, onAplicar, hayCambios: cambiados.length > 0 };
 
   return (
+    <>
+      {ancho ? (
+        <TablaCruces cruces={cruces} cats={catsUsadas} {...props} />
+      ) : (
+        cruces.map(cr => <CruceCard key={cr.clave} cruce={cr} cats={catsUsadas.filter(c => cr.porCat[c.docId])} {...props} />)
+      )}
+
+      {libres.map(([id, nombre]) => {
+        const club = clubes.find(c => c.docId === id);
+        return (
+          <div key={id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px" }}>
+            <LogoMini club={club} size={20} />
+            <span style={{ fontSize: 12, color: "#374151" }}>{club?.nombre || nombre}</span>
+            <span style={{ fontSize: 11, fontWeight: 700, background: "#fef9c3", color: "#854d0e", padding: "2px 8px", borderRadius: 20 }}>LIBRE</span>
+          </div>
+        );
+      })}
+
+      {(cambiados.length > 0 || error) && puedeResultado && (
+        <div style={{ position: "sticky", bottom: 8, zIndex: 5, background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, padding: 8, boxShadow: "0 4px 14px rgba(0,0,0,0.10)" }}>
+          {error && <div style={{ fontSize: 12, color: "#dc2626", marginBottom: 6 }}>{error}</div>}
+          {cambiados.length > 0 && (
+            <button onClick={guardar} disabled={guardando}
+              style={{ width: "100%", background: guardando ? "#6b7280" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "10px", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
+              {guardando ? "Guardando..." : `✓ Guardar fecha (${cambiados.length} resultado${cambiados.length !== 1 ? "s" : ""})`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {goles && (
+        <GolesModal partido={goles} clubes={clubes} ligaId={ligaId} catId={goles.catId}
+          onGuardar={async d => {
+            const cambios = [[goles.ref, d]];
+            await escribir(cambios);
+            onAplicar(cambios);
+            setGoles(null);
+          }}
+          onClose={() => setGoles(null)} />
+      )}
+      {historial && (
+        <HistorialModal ruta={historial.ref.path} onClose={() => setHistorial(null)}
+          titulo={`${historial.localNombre} vs ${historial.visitanteNombre} · ${nombreCat(historial.catId)}`} />
+      )}
+    </>
+  );
+}
+
+// Casillero de resultado (dos números y el menú de W.O. / perdido ambos)
+function Resultado({ p, fila, setFila, elegirModo, puedeResultado, clubes, compacto }) {
+  const f = fila(p);
+  const deshab = !puedeResultado || f.modo === "ambos" || f.modo.startsWith("wo");
+  const lClub = clubes.find(c => c.docId === p.localId);
+  const vClub = clubes.find(c => c.docId === p.visitanteId);
+  const inp = { display: "inline-block", width: compacto ? 34 : 38, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px 2px", fontSize: 14, fontWeight: 700, color: "#111827", background: deshab ? "#f9fafb" : "#fff", outline: "none" };
+  const menu = puedeResultado && (
+    <select value={f.modo} onChange={e => elegirModo(p, e.target.value)} title="Perdido para ambos o W.O."
+      style={{ width: compacto ? "100%" : 78, maxWidth: compacto ? 96 : undefined, border: "1px solid #e5e7eb", borderRadius: 6, padding: "2px", fontSize: 10, color: f.modo ? "#b45309" : "#9ca3af", background: "#fff" }}>
+      <option value="">Normal</option>
+      <option value="ambos">Perdido ambos</option>
+      <option value="wo-local">W.O. {lClub?.nombre || p.localNombre || "local"} (no vino)</option>
+      <option value="wo-visitante">W.O. {vClub?.nombre || p.visitanteNombre || "visitante"} (no vino)</option>
+    </select>
+  );
+  const numeros = f.modo === "ambos"
+    ? <span style={{ fontSize: 11, fontWeight: 700, color: "#dc2626", whiteSpace: "nowrap" }}>Perdido ambos</span>
+    : <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+        <input type="number" min="0" value={f.gl} disabled={deshab} onChange={e => setFila(p, { gl: e.target.value })} style={inp} aria-label="Goles local" />
+        <span style={{ color: "#9ca3af", fontWeight: 700 }}>-</span>
+        <input type="number" min="0" value={f.gv} disabled={deshab} onChange={e => setFila(p, { gv: e.target.value })} style={inp} aria-label="Goles visitante" />
+      </span>;
+  return compacto
+    ? <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}>{numeros}{menu}</div>
+    : <>{numeros}{menu}</>;
+}
+
+function BotonGoles({ p, esCambiado, onGoles }) {
+  const puedeAca = usePuedeAca();
+  if (!p.jugado || esCambiado(p) || !(puedeAca("goleadores") || puedeAca("tarjetas"))) return null;
+  const total = (p.goles || []).reduce((s, g) => s + (g.cantidad || 1), 0);
+  const faltan = !p.perdidoAmbos && !p.wo && total !== (p.golesLocal ?? 0) + (p.golesVisitante ?? 0);
+  return <button style={{ ...btnChico, padding: "2px 6px" }} title="Goles y tarjetas" onClick={() => onGoles(p)}>⚽{faltan ? "⚠️" : ""}</button>;
+}
+
+// En la compu: cruces en filas, categorías en columnas
+function TablaCruces({ cruces, cats, ...props }) {
+  const { clubes, esCambiado, onGoles, onHistorial } = props;
+  return (
+    <div style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, overflowX: cats.length > 9 ? "auto" : "visible" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", minWidth: 240 + cats.length * 104 }}>
+        <thead>
+          <tr>
+            <th style={{ width: 240, textAlign: "left", padding: "9px 12px", fontSize: 11, color: "#6b7280", borderBottom: "1px solid #d1fae5" }}>Cruce</th>
+            {cats.map(c => (
+              <th key={c.docId} style={{ padding: "9px 4px", fontSize: 11, color: "#374151", borderBottom: "1px solid #d1fae5", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.nombre}>{c.nombre}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {cruces.map(cr => {
+            const lClub = clubes.find(c => c.docId === cr.localId);
+            const vClub = clubes.find(c => c.docId === cr.visitanteId);
+            return (
+              <tr key={cr.clave} style={{ borderBottom: "1px solid #f0fdf4" }}>
+                <td style={{ padding: "8px 12px", verticalAlign: "middle" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 700 }}>
+                        <LogoMini club={lClub} size={18} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lClub?.nombre || cr.localNombre}</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 700, marginTop: 3 }}>
+                        <LogoMini club={vClub} size={18} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{vClub?.nombre || cr.visitanteNombre}</span>
+                      </div>
+                    </div>
+                    <MenuCalendario cruce={cr} {...props} />
+                  </div>
+                  <EstadoCruce cruce={cr} />
+                </td>
+                {cats.map(c => {
+                  const p = cr.porCat[c.docId];
+                  if (!p) return <td key={c.docId} style={{ textAlign: "center", color: "#d1d5db" }}>—</td>;
+                  return (
+                    <td key={c.docId} style={{ padding: "6px 4px", textAlign: "center", verticalAlign: "middle", background: esCambiado(p) ? "#fffbeb" : undefined }}>
+                      <Resultado p={p} compacto {...props} />
+                      <div style={{ display: "flex", justifyContent: "center", gap: 3, marginTop: 3 }}>
+                        <BotonGoles p={p} esCambiado={esCambiado} onGoles={onGoles} />
+                        <button style={{ ...btnChico, padding: "2px 5px", border: "1px solid #e5e7eb" }} title="Historial de cambios" onClick={() => onHistorial(p)}>🕓</button>
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// En el celular: una tarjeta por cruce
+function CruceCard({ cruce, cats, ...props }) {
+  const { clubes, esCambiado, onGoles, onHistorial } = props;
+  const lClub = clubes.find(c => c.docId === cruce.localId);
+  const vClub = clubes.find(c => c.docId === cruce.visitanteId);
+  return (
     <Card>
-      {/* Encabezado: los dos clubes */}
       <div style={{ padding: "10px 12px 8px", borderBottom: "1px solid #f0fdf4", display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end", minWidth: 0 }}>
           <span style={{ fontSize: 13, fontWeight: 700, textAlign: "right", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lClub?.nombre || cruce.localNombre}</span>
@@ -335,101 +560,95 @@ function CruceCard({ cruce, categorias, clubes, ligaId, zonaRef, onAplicar }) {
           <LogoMini club={vClub} size={24} />
           <span style={{ fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{vClub?.nombre || cruce.visitanteNombre}</span>
         </div>
-        {puedeArmar && (
-          <div style={{ position: "relative" }}>
-            <button style={{ ...btnChico, padding: "3px 8px" }} onClick={() => setMenu(m => !m)} title="Calendario de este cruce">📅</button>
-            {menu && (
-              <div style={{ position: "absolute", right: 0, top: "110%", zIndex: 20, background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,0.12)", padding: 6, display: "flex", flexDirection: "column", gap: 2, minWidth: 200 }}>
-                {!postergado && <MenuItem onClick={postergar}>⏸ Postergar (sin día)</MenuItem>}
-                <MenuItem onClick={() => { setMenu(false); setReprogramar(reprog || ""); }}>📅 Reprogramar (poner día)</MenuItem>
-                {(postergado || reprog) && <MenuItem onClick={quitarPostergacion}>↩ Vuelve al día de la fecha</MenuItem>}
-                <MenuItem onClick={invertir} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : ""}>⇄ Invertir localía</MenuItem>
-              </div>
-            )}
-          </div>
-        )}
+        <MenuCalendario cruce={cruce} {...props} />
       </div>
-
-      {(postergado || reprog) && (
-        <div style={{ padding: "6px 12px", background: "#fff7ed", fontSize: 12, fontWeight: 600, color: "#b45309" }}>
-          {postergado ? "⏸ Postergado — sin día todavía" : `📅 Reprogramado para el ${fechaLeg(reprog)}`}
-          {algunoJugado && <span style={{ fontWeight: 400 }}> (solo las categorías sin jugar)</span>}
-        </div>
-      )}
-      {reprogramar !== null && (
-        <div style={{ padding: "8px 12px", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: "#f0fdf4" }}>
-          <span style={{ fontSize: 12, color: "#374151" }}>Se juega el</span>
-          <input type="date" value={reprogramar} onChange={e => setReprogramar(e.target.value)}
-            style={{ border: "1px solid #d1fae5", borderRadius: 8, padding: "4px 8px", fontSize: 12 }} />
-          <button style={{ ...btnChico, background: "#1a3a2a", color: "#4ade80", border: "none" }} disabled={!reprogramar} onClick={guardarReprogramacion}>Guardar</button>
-          <button style={btnChico} onClick={() => setReprogramar(null)}>Cancelar</button>
-        </div>
-      )}
-
-      {/* Una fila por categoría */}
+      <EstadoCruce cruce={cruce} relleno />
       <div style={{ padding: "4px 12px 8px" }}>
         {cats.map(c => {
-          const p = cruce.porCat[c.docId], f = filas[c.docId];
-          const deshab = !puedeResultado || f.modo === "ambos" || f.modo.startsWith("wo");
-          const totalGoles = (p.goles || []).reduce((s, g) => s + (g.cantidad || 1), 0);
-          const faltanGoles = p.jugado && !p.perdidoAmbos && !p.wo && totalGoles !== (p.golesLocal ?? 0) + (p.golesVisitante ?? 0);
-          const cambiada = cambiadas.some(x => x.docId === c.docId);
+          const p = cruce.porCat[c.docId];
           return (
             <div key={c.docId} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 0", borderTop: "1px solid #f9fafb" }}>
-              <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: cambiada ? "#b45309" : "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: esCambiado(p) ? "#b45309" : "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {c.nombre}{p.postergado && !p.jugado ? " ⏸" : ""}
               </span>
-              {f.modo === "ambos" ? (
-                <span style={{ width: 86, textAlign: "center", fontSize: 12, fontWeight: 700, color: "#dc2626" }}>Perdido ambos</span>
-              ) : (
-                <>
-                  <input type="number" min="0" value={f.gl} disabled={deshab} onChange={e => setFila(c.docId, { gl: e.target.value })} style={inp} />
-                  <span style={{ color: "#9ca3af", fontWeight: 700 }}>-</span>
-                  <input type="number" min="0" value={f.gv} disabled={deshab} onChange={e => setFila(c.docId, { gv: e.target.value })} style={inp} />
-                </>
-              )}
-              {puedeResultado && (
-                <select value={f.modo} onChange={e => elegirModo(c.docId, e.target.value)} title="Perdido para ambos o W.O."
-                  style={{ width: 78, border: "1px solid #e5e7eb", borderRadius: 6, padding: "4px 2px", fontSize: 11, color: f.modo ? "#b45309" : "#9ca3af", background: "#fff" }}>
-                  <option value="">Normal</option>
-                  <option value="ambos">Perdido ambos</option>
-                  <option value="wo-local">W.O. {lClub?.nombre || "local"} (no vino)</option>
-                  <option value="wo-visitante">W.O. {vClub?.nombre || "visitante"} (no vino)</option>
-                </select>
-              )}
-              {p.jugado && puedePlanilla && !cambiada ? (
-                <button style={{ ...btnChico, padding: "3px 6px" }} title="Goles y tarjetas" onClick={() => setGoles(c.docId)}>⚽{faltanGoles ? "⚠️" : ""}</button>
-              ) : <span style={{ width: 30 }} />}
-              <button style={{ ...btnChico, padding: "3px 6px", border: "1px solid #e5e7eb" }} title="Historial de cambios" onClick={() => setHistorial(c.docId)}>🕓</button>
+              <Resultado p={p} {...props} />
+              <BotonGoles p={p} esCambiado={esCambiado} onGoles={onGoles} />
+              <button style={{ ...btnChico, padding: "3px 6px", border: "1px solid #e5e7eb" }} title="Historial de cambios" onClick={() => onHistorial(p)}>🕓</button>
             </div>
           );
         })}
-        {error && <div style={{ fontSize: 11, color: "#dc2626", marginTop: 4 }}>{error}</div>}
-        {cambiadas.length > 0 && puedeResultado && (
-          <button onClick={guardar} disabled={guardando}
-            style={{ marginTop: 8, width: "100%", background: guardando ? "#6b7280" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "8px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
-            {guardando ? "Guardando..." : `✓ Guardar ${cambiadas.length} resultado${cambiadas.length !== 1 ? "s" : ""}`}
-          </button>
-        )}
       </div>
-
-      {goles && (
-        <GolesModal
-          partido={cruce.porCat[goles]} clubes={clubes} ligaId={ligaId} catId={goles}
-          onGuardar={async d => {
-            const cambios = [[cruce.porCat[goles].ref, d]];
-            await escribir(cambios);
-            onAplicar(cambios);
-            setGoles(null);
-          }}
-          onClose={() => setGoles(null)}
-        />
-      )}
-      {historial && (
-        <HistorialModal ruta={`${zonaRef.path}/categorias/${historial}/partidos/${cruce.porCat[historial].docId}`} onClose={() => setHistorial(null)}
-          titulo={`${lClub?.nombre || cruce.localNombre} vs ${vClub?.nombre || cruce.visitanteNombre} · ${categorias.find(c => c.docId === historial)?.nombre || ""}`} />
-      )}
     </Card>
+  );
+}
+
+function EstadoCruce({ cruce, relleno }) {
+  const ps = Object.values(cruce.porCat);
+  const postergado = ps.some(p => p.postergado && !p.jugado);
+  const reprog = ps.find(p => p.fechaReprogramada && !p.jugado)?.fechaReprogramada;
+  if (!postergado && !reprog) return null;
+  return (
+    <div style={{ marginTop: relleno ? 0 : 5, padding: relleno ? "6px 12px" : "2px 6px", background: "#fff7ed", borderRadius: relleno ? 0 : 6, fontSize: 11, fontWeight: 600, color: "#b45309" }}>
+      {postergado ? "⏸ Postergado — sin día" : `📅 Se juega el ${fechaLeg(reprog)}`}
+      {ps.some(p => p.jugado) && <span style={{ fontWeight: 400 }}> (las sin jugar)</span>}
+    </div>
+  );
+}
+
+// Calendario de un cruce: postergar, reprogramar, volver al día de la fecha, invertir localía
+function MenuCalendario({ cruce, onAplicar, hayCambios }) {
+  const puedeArmar = usePuedeAca()("armado");
+  const [abierto, setAbierto] = useState(false);
+  const [reprogramar, setReprogramar] = useState(null);
+  if (!puedeArmar) return null;
+
+  const ps = Object.values(cruce.porCat);
+  const algunoJugado = ps.some(p => p.jugado);
+  const postergado = ps.some(p => p.postergado && !p.jugado);
+  const reprog = ps.find(p => p.fechaReprogramada && !p.jugado)?.fechaReprogramada;
+
+  async function cambiar(datos) {
+    setAbierto(false);
+    const cambios = ps.filter(p => !p.jugado).map(p => [p.ref, datos(p)]);
+    if (!cambios.length) return;
+    try {
+      await escribir(cambios);
+      onAplicar(cambios);
+    } catch (e) { window.alert("No se pudo cambiar: " + e.message); }
+  }
+  async function invertir() {
+    if (algunoJugado) return;
+    if (hayCambios) { window.alert("Primero guardá los resultados cargados de esta fecha."); return; }
+    if (!window.confirm(`¿Invertir la localía? Va a quedar ${cruce.visitanteNombre} de local en todas las categorías de este cruce.`)) return;
+    await cambiar(p => ({ localId: p.visitanteId, visitanteId: p.localId, localNombre: p.visitanteNombre ?? "", visitanteNombre: p.localNombre ?? "" }));
+  }
+
+  const caja = { position: "absolute", right: 0, top: "110%", zIndex: 20, background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,0.12)", display: "flex", flexDirection: "column", minWidth: 210, textAlign: "left" };
+
+  return (
+    <div style={{ position: "relative", flexShrink: 0 }}>
+      <button style={{ ...btnChico, padding: "3px 8px" }} onClick={() => setAbierto(a => !a)} title="Calendario de este cruce">📅</button>
+      {abierto && (
+        <div style={{ ...caja, padding: 6, gap: 2 }}>
+          {!postergado && <MenuItem onClick={() => cambiar(() => ({ postergado: true, fechaReprogramada: "" }))}>⏸ Postergar (sin día)</MenuItem>}
+          <MenuItem onClick={() => { setAbierto(false); setReprogramar(reprog || ""); }}>📅 Reprogramar (poner día)</MenuItem>
+          {(postergado || reprog) && <MenuItem onClick={() => cambiar(() => ({ postergado: false, fechaReprogramada: "" }))}>↩ Vuelve al día de la fecha</MenuItem>}
+          <MenuItem onClick={invertir} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : ""}>⇄ Invertir localía</MenuItem>
+        </div>
+      )}
+      {reprogramar !== null && (
+        <div style={{ ...caja, padding: 10, gap: 8 }}>
+          <span style={{ fontSize: 12, color: "#374151" }}>Se juega el</span>
+          <input type="date" value={reprogramar} onChange={e => setReprogramar(e.target.value)}
+            style={{ border: "1px solid #d1fae5", borderRadius: 8, padding: "4px 8px", fontSize: 12 }} />
+          <div style={{ display: "flex", gap: 6 }}>
+            <button style={{ ...btnChico, flex: 1, background: "#1a3a2a", color: "#4ade80", border: "none" }} disabled={!reprogramar}
+              onClick={async () => { await cambiar(() => ({ postergado: false, fechaReprogramada: reprogramar })); setReprogramar(null); }}>Guardar</button>
+            <button style={{ ...btnChico, flex: 1 }} onClick={() => setReprogramar(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

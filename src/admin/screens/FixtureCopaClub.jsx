@@ -2,8 +2,8 @@ import { useState, useMemo, useEffect } from "react";
 import { collection, doc, getDocs, writeBatch, updateDoc, query, where } from "firebase/firestore";
 import { db } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
-import { PartidoRowInline, LibreRow, GolesModal, SelectorVista, BotonAleatorio, mezclar } from "./FixtureAdmin";
-import FixturePorCruce, { hayAlgunResultado, proximaFecha } from "./FixturePorCruce";
+import { BotonAleatorio, mezclar } from "./FixtureAdmin";
+import FixtureFechas, { hayAlgunResultado, FilaBotones, Chip } from "./FixturePorCruce";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { usePuedeAca } from "../permisos";
 
@@ -65,11 +65,6 @@ function Aviso({ children, tipo }) {
   );
 }
 
-function fechaLeg(iso) {
-  if (!iso) return "";
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y}`;
-}
 
 // ══════════════════════════════════════════════════════════════════════════════
 // MAIN
@@ -338,7 +333,7 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
             ✏️ Re-editar
           </button>
         </div>
-        <FixtureGrupoView zonaRef={zonaRef} grupoId={grupo.id} clubes={clubes} categorias={categorias} ligaId={ligaId} />
+        <FixtureGrupoView zonaRef={zonaRef} grupoId={grupo.id} clubes={clubes} categorias={categorias} ligaId={ligaId} idaYVuelta={conf.idaYVuelta} />
       </>
     );
   }
@@ -612,99 +607,8 @@ function ManualFixtureEditorGrupo({ clubes, grupoNombre, fechasManual, setFechas
 // ══════════════════════════════════════════════════════════════════════════════
 // FIXTURE DE UN GRUPO: Categoría → Fecha → Resultados (reutilizado pre y post)
 // ══════════════════════════════════════════════════════════════════════════════
-function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId }) {
-  const [vista,      setVista]      = useState(() => localStorage.getItem("fixture-vista") || "cruce");
-  function elegirVista(v) { setVista(v); localStorage.setItem("fixture-vista", v); }
-  const [catSelId,   setCatSelId]   = useState(categorias[0]?.docId || "");
-  const [partidos,   setPartidos]   = useState([]);
-  const [cargando,   setCargando]   = useState(false);
-  const [jornadaSel, setJornadaSel] = useState(1);
-  const [modalGoles, setModalGoles] = useState(null);
-
-  const selectArrow = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23166534' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E")`;
-  const selStyle = { width: "100%", border: "1.5px solid #d1fae5", borderRadius: 10, padding: "9px 36px 9px 12px", fontSize: 13, fontWeight: 600, color: "#111827", background: "#fff", outline: "none", appearance: "none", backgroundImage: selectArrow, backgroundRepeat: "no-repeat", backgroundPosition: "right 12px center", cursor: "pointer" };
-
-  useEffect(() => {
-    if (catSelId && grupoId && vista === "categoria") cargarPartidos(catSelId);
-  }, [catSelId, grupoId, vista]);
-
-  async function cargarPartidos(catId) {
-    setCargando(true);
-    try {
-      const pCol = collection(doc(collection(zonaRef, "categorias"), catId), "partidos");
-      const snap = await getDocs(query(pCol, where("grupoId", "==", grupoId)));
-      const items = snap.docs.map(d => ({ docId: d.id, ...d.data() })).sort((a, b) => a.jornada - b.jornada || (a.orden ?? 0) - (b.orden ?? 0));
-      setPartidos(items);
-      setJornadaSel(proximaFecha(items));
-    } finally {
-      setCargando(false);
-    }
-  }
-
-  async function guardarResultado(partido, datos) {
-    const pDoc = doc(collection(doc(collection(zonaRef, "categorias"), catSelId), "partidos"), partido.docId);
-    await updateDoc(pDoc, datos);
-    setPartidos(ps => ps.map(p => p.docId === partido.docId ? { ...p, ...datos } : p));
-    setModalGoles(prev => prev?.docId === partido.docId ? { ...prev, ...datos } : prev);
-  }
-
-  const jornadaNumbers = [...new Set(partidos.map(p => p.jornada))].sort((a, b) => a - b);
-  const partidosFecha  = partidos.filter(p => p.jornada === jornadaSel).sort((a, b) => (a.esLibre ? 1 : 0) - (b.esLibre ? 1 : 0));
-
-  return (
-    <>
-      <SelectorVista vista={vista} onChange={elegirVista} />
-      {vista === "cruce" && <FixturePorCruce zonaRef={zonaRef} categorias={categorias} clubes={clubes} ligaId={ligaId} grupoId={grupoId} />}
-      {vista === "categoria" && <>
-      <Campo label="Categoría">
-        <select value={catSelId} onChange={e => setCatSelId(e.target.value)} style={selStyle}>
-          {categorias.map(cat => <option key={cat.docId} value={cat.docId}>{cat.nombre}</option>)}
-        </select>
-      </Campo>
-
-      {cargando ? <Spinner /> : (
-        <>
-          {jornadaNumbers.length > 0 && (
-            <Campo label="Fecha">
-              <select value={jornadaSel} onChange={e => setJornadaSel(Number(e.target.value))} style={selStyle}>
-                {jornadaNumbers.map(j => {
-                  const pj      = partidos.filter(p => p.jornada === j);
-                  const fl      = pj[0]?.fecha ? ` — ${fechaLeg(pj[0].fecha)}` : "";
-                  const jugados = pj.filter(p => !p.esLibre && p.jugado).length;
-                  const total   = pj.filter(p => !p.esLibre).length;
-                  const sinGoles = pj.filter(p => !p.esLibre && p.jugado && (!p.goles || p.goles.length === 0)).length;
-                  return (
-                    <option key={j} value={j}>
-                      Fecha {j}{fl} ({jugados}/{total}){sinGoles > 0 ? " ⚠️" : ""}
-                    </option>
-                  );
-                })}
-              </select>
-            </Campo>
-          )}
-          {jornadaNumbers.length === 0 && <EmptyState emoji="📋" titulo="Sin partidos" descripcion="Este grupo no tiene partidos generados" />}
-          {partidosFecha.map(p => p.esLibre
-            ? <LibreRow key={p.docId} partido={p} clubes={clubes} />
-            : <PartidoRowInline
-                key={p.docId} partido={p} clubes={clubes}
-                onGuardar={datos => guardarResultado(p, datos)}
-                onAbrirGoles={() => setModalGoles(partidos.find(x => x.docId === p.docId))}
-                ruta={`${zonaRef.path}/categorias/${catSelId}/partidos/${p.docId}`}
-              />
-          )}
-        </>
-      )}
-      </>}
-
-      {modalGoles && (
-        <GolesModal
-          partido={modalGoles} clubes={clubes} ligaId={ligaId} catId={catSelId}
-          onGuardar={async d => { await guardarResultado(modalGoles, d); setModalGoles(null); }}
-          onClose={() => setModalGoles(null)}
-        />
-      )}
-    </>
-  );
+function FixtureGrupoView({ zonaRef, grupoId, clubes, categorias, ligaId, idaYVuelta }) {
+  return <FixtureFechas zonaRef={zonaRef} categorias={categorias} clubes={clubes} ligaId={ligaId} grupoId={grupoId} idaYVuelta={!!idaYVuelta} />;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -719,8 +623,6 @@ function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, on
   const [exportando,    setExportando]    = useState(false);
   const [errorExport,   setErrorExport]   = useState("");
 
-  const selectArrow = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23166534' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E")`;
-  const selStyle = { width: "100%", border: "1.5px solid #d1fae5", borderRadius: 10, padding: "9px 36px 9px 12px", fontSize: 13, fontWeight: 600, color: "#111827", background: "#fff", outline: "none", appearance: "none", backgroundImage: selectArrow, backgroundRepeat: "no-repeat", backgroundPosition: "right 12px center", cursor: "pointer" };
 
   useEffect(() => { verificarResultados(); }, []);
 
@@ -784,13 +686,13 @@ function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, on
         </div>
       )}
 
-      {/* Selector: Grupo */}
+      {/* Fila de grupos */}
       {grupos.length > 1 && (
-        <Campo label="Grupo">
-          <select value={grupoSelId} onChange={e => setGrupoSelId(e.target.value)} style={selStyle}>
-            {grupos.map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}
-          </select>
-        </Campo>
+        <div style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, padding: "10px 12px" }}>
+          <FilaBotones etiqueta="Grupo">
+            {grupos.map(g => <Chip key={g.id} activo={g.id === grupoSelId} onClick={() => setGrupoSelId(g.id)}>{g.nombre}</Chip>)}
+          </FilaBotones>
+        </div>
       )}
 
       {/* Categoría → Fecha → Resultados para el grupo seleccionado */}
@@ -798,6 +700,7 @@ function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, on
         key={grupoSelId}
         zonaRef={zonaRef} grupoId={grupoSelId}
         clubes={clubes} categorias={categorias} ligaId={ligaId}
+        idaYVuelta={zona.gruposFixtureConf?.[grupoSelId]?.idaYVuelta}
       />
 
       {modalConfEdit && (

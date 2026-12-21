@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import { collection, getDocs, getDoc, doc } from "firebase/firestore";
+import { calcularTabla } from "../../utils/tablaPosiciones";
 
 // ── Fixture ────────────────────────────────────────────────────────────────────
 export async function exportarFixtureExcel({ zonaRef, zona, categorias, clubes, grupos = [] }) {
@@ -105,28 +106,9 @@ function boldRow(ws, rowIdx, numCols) {
   }
 }
 
-function computarTabla(clubes, partidos, sanciones = [], pV = 3, pE = 1) {
-  const m = {};
-  clubes.forEach(c => {
-    m[c.docId] = { nombre: c.nombre, pj: 0, g: 0, e: 0, p: 0, gf: 0, gc: 0, pts: 0 };
-  });
-  partidos
-    .filter(p => !p.esLibre && p.jugado && p.golesLocal != null && p.golesVisitante != null)
-    .forEach(p => {
-      const loc = m[p.localId], vis = m[p.visitanteId];
-      if (!loc || !vis) return;
-      loc.pj++; vis.pj++;
-      loc.gf += p.golesLocal; loc.gc += p.golesVisitante;
-      vis.gf += p.golesVisitante; vis.gc += p.golesLocal;
-      if (p.perdidoAmbos)                        { loc.p++; vis.p++; }
-      else if (p.golesLocal > p.golesVisitante)  { loc.g++; vis.p++; loc.pts += pV; }
-      else if (p.golesLocal < p.golesVisitante)  { vis.g++; loc.p++; vis.pts += pV; }
-      else                                        { loc.e++; vis.e++; loc.pts += pE; vis.pts += pE; }
-    });
-  sanciones.forEach(s => { if (m[s.clubId]) m[s.clubId].pts -= s.puntos; });
-  return Object.values(m).sort((a, b) =>
-    b.pts - a.pts || (b.gf - b.gc) - (a.gf - a.gc) || b.gf - a.gf
-  );
+// La misma tabla que el sitio y el panel
+function computarTabla(clubes, partidos, sanciones = [], pV = 3, pE = 1, criterios) {
+  return calcularTabla({ clubes, partidos, sanciones, pV, pE, criterios });
 }
 
 function tablaToRows(tabla) {
@@ -137,7 +119,7 @@ function safeName(nombre) {
   return (nombre || "Hoja").replace(/[\\\/\*\?\[\]\:]/g, "-").slice(0, 31);
 }
 
-export async function exportarTablasExcel({ zonaRef, zona, tipo, categorias, clubes, grupos, tablaConf, tablaAcumConf, compRef, pV, pE }) {
+export async function exportarTablasExcel({ zonaRef, zona, tipo, categorias, clubes, grupos, tablaConf, tablaAcumConf, compRef, pV, pE, criterios = zona?.criteriosDesempate }) {
   const wb = XLSX.utils.book_new();
   const hoy = new Date().toLocaleDateString("es-AR", {
     day: "2-digit", month: "2-digit", year: "numeric"
@@ -174,7 +156,7 @@ export async function exportarTablasExcel({ zonaRef, zona, tipo, categorias, clu
           .map(id => clubes.find(c => c.docId === id))
           .filter(Boolean);
         const grupoPartidos = partidos.filter(p => p.grupoId === grupo.id);
-        tablaToRows(computarTabla(grupoClubs, grupoPartidos, [], pV, pE))
+        tablaToRows(computarTabla(grupoClubs, grupoPartidos, [], pV, pE, criterios))
           .forEach(r => wsData.push(r));
         wsData.push([]);
       });
@@ -184,7 +166,7 @@ export async function exportarTablasExcel({ zonaRef, zona, tipo, categorias, clu
       ws['!cols'] = TABLA_COLS;
       XLSX.utils.book_append_sheet(wb, ws, safeName(cat.nombre));
     } else {
-      const wsData = [TABLA_HEADERS, ...tablaToRows(computarTabla(clubes, partidos, sanciones, pV, pE))];
+      const wsData = [TABLA_HEADERS, ...tablaToRows(computarTabla(clubes, partidos, sanciones, pV, pE, criterios))];
       const ws = XLSX.utils.aoa_to_sheet(wsData);
       boldRow(ws, 0, TABLA_HEADERS.length);
       ws['!cols'] = TABLA_COLS;
@@ -219,14 +201,14 @@ export async function exportarTablasExcel({ zonaRef, zona, tipo, categorias, clu
             .map(id => clubes.find(c => c.docId === id))
             .filter(Boolean);
           const grupoPartidos = allPartidos.filter(p => p.grupoId === grupo.id);
-          tablaToRows(computarTabla(grupoClubs, grupoPartidos, sanciones, pVGen, pE))
+          tablaToRows(computarTabla(grupoClubs, grupoPartidos, sanciones, pVGen, pE, criterios))
             .forEach(r => wsData.push(r));
           wsData.push([]);
         });
         ws = XLSX.utils.aoa_to_sheet(wsData);
         headerRows.forEach(r => boldRow(ws, r, TABLA_HEADERS.length));
       } else {
-        const wsData = [TABLA_HEADERS, ...tablaToRows(computarTabla(clubes, allPartidos, sanciones, pVGen, pE))];
+        const wsData = [TABLA_HEADERS, ...tablaToRows(computarTabla(clubes, allPartidos, sanciones, pVGen, pE, criterios))];
         ws = XLSX.utils.aoa_to_sheet(wsData);
         boldRow(ws, 0, TABLA_HEADERS.length);
       }
@@ -251,7 +233,7 @@ export async function exportarTablasExcel({ zonaRef, zona, tipo, categorias, clu
       )).flat();
       const sanciones = tablaAcumConf.tablaAcumuladaSanciones || [];
 
-      const wsData = [TABLA_HEADERS, ...tablaToRows(computarTabla(clubes, allPartidos, sanciones, pV, pE))];
+      const wsData = [TABLA_HEADERS, ...tablaToRows(computarTabla(clubes, allPartidos, sanciones, pV, pE, criterios))];
       const ws = XLSX.utils.aoa_to_sheet(wsData);
       boldRow(ws, 0, TABLA_HEADERS.length);
       ws['!cols'] = TABLA_COLS;

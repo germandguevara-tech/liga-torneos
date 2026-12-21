@@ -3,20 +3,12 @@ import { collection, getDocs, getDoc, addDoc, deleteDoc, doc, updateDoc, setDoc,
 import { db } from "../../firebase";
 import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import FixtureAdmin    from "./FixtureAdmin";
-import { usePuede, usePuedeAca, LigaActualContext, CompetenciaActualContext } from "../permisos";
+import { usePuede, usePuedeAca, usePermisos, LigaActualContext, CompetenciaActualContext } from "../permisos";
 import FixtureCopaClub from "./FixtureCopaClub";
 import BracketAdmin   from "./BracketAdmin";
 import ReconstruirResumen from "../ReconstruirResumen";
+import { calcularTabla, criteriosDeZona, CRITERIOS } from "../../utils/tablaPosiciones";
 import { exportarTablasExcel, exportarFechaExcel } from "../utils/exportarExcel";
-
-const CRITERIOS_DEFAULT = [
-  { id: "puntos",         label: "Puntos",                 activo: true  },
-  { id: "diferencia",     label: "Diferencia de goles",    activo: true  },
-  { id: "golesFavor",     label: "Goles a favor",          activo: true  },
-  { id: "enfrentamiento", label: "Enfrentamiento directo",  activo: true  },
-  { id: "golesContra",    label: "Goles en contra",        activo: false },
-  { id: "fairPlay",       label: "Fair play",              activo: false },
-];
 
 export default function ZonaAdmin(props) {
   // Las partes de adentro de la zona preguntan los permisos de esta liga
@@ -31,6 +23,7 @@ export default function ZonaAdmin(props) {
 
 function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   const puede = usePuede();
+  const { esAdmin } = usePermisos();
   const puedeArmar = puede(liga.docId, "armado");
   const [tab, setTab] = useState(puedeArmar ? "config" : "fixture");
   // Persiste el estado publicado entre cambios de pestaña (evita que el fixture se resetee)
@@ -50,7 +43,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     idaYVuelta:                 zona.idaYVuelta                 ?? true,
     puntosPorVictoria:          zona.puntosPorVictoria          ?? 3,
     puntosPorEmpate:            zona.puntosPorEmpate            ?? 1,
-    criteriosDesempate:         zona.criteriosDesempate         || CRITERIOS_DEFAULT,
+    criteriosDesempate:         criteriosDeZona(zona.criteriosDesempate),
     amarillasParaSuspension:    zona.amarillasParaSuspension    ?? 3,
     advertenciaFaltanAmarillas: zona.advertenciaFaltanAmarillas ?? 1,
   });
@@ -88,6 +81,28 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     tablaAcumuladaZonas:      zona.tablaAcumuladaZonas      || [],
     tablaAcumuladaSanciones:  zona.tablaAcumuladaSanciones  || [],
   });
+
+  // ── Cambios sin guardar en Reglas (las sanciones se guardan aparte, al momento) ──
+  const firmaReglas = () => {
+    const { idaYVuelta: _i, ...reglas } = config;
+    const { tablaGeneralSanciones: _g, ...general } = tablaConf;
+    const { tablaAcumuladaSanciones: _a, ...acumulada } = tablaAcumConf;
+    return JSON.stringify({ reglas, general, acumulada });
+  };
+  const [firmaGuardada, setFirmaGuardada] = useState(null);
+  const firmaActual = firmaReglas();
+  useEffect(() => { if (firmaGuardada === null) setFirmaGuardada(firmaActual); }, [firmaGuardada, firmaActual]);
+  const hayCambios = firmaGuardada !== null && firmaActual !== firmaGuardada;
+  useEffect(() => {
+    if (!hayCambios) return;
+    const avisar = e => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", avisar);
+    return () => window.removeEventListener("beforeunload", avisar);
+  }, [hayCambios]);
+  function volver() {
+    if (hayCambios && !window.confirm("Tenés cambios sin guardar en Reglas. ¿Salir igual y perderlos?")) return;
+    onBack();
+  }
 
   // ── Todas las zonas de la competencia (para selector acumulada) ────────────
   const [todasZonas, setTodasZonas] = useState([]);
@@ -134,7 +149,16 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   // ── Actions ───────────────────────────────────────────────────────────────
   async function guardarConfig() {
     setGuardandoConfig(true);
-    await updateDoc(zonaRef, { ...config, ...tablaConf, ...tablaAcumConf });
+    // idaYVuelta la define el fixture y las sanciones se guardan al cargarlas: no se pisan acá
+    const { idaYVuelta: _i, ...reglas } = config;
+    const { tablaGeneralSanciones: _g, ...general } = tablaConf;
+    const { tablaAcumuladaSanciones: _a, ...acumulada } = tablaAcumConf;
+    try {
+      await updateDoc(zonaRef, { ...reglas, ...general, ...acumulada });
+      setFirmaGuardada(firmaReglas());
+    } catch (e) {
+      window.alert("No se pudo guardar: " + e.message);
+    }
     setGuardandoConfig(false);
   }
 
@@ -194,11 +218,11 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   const p = id => puede(liga.docId, id);
   const cargaPartidos = p("armado") || p("resultados") || p("goleadores") || p("tarjetas");
   const TABS = [
-    ...(p("armado") ? [{ id: "config", label: "Config" }] : []),
+    ...(p("armado") ? [{ id: "config", label: "Reglas" }] : []),
     ...(config.tipoParticipantes === "clubes" && p("armado") ? [{ id: "participantes", label: "Participantes" }] : []),
     ...(tieneFixture && cargaPartidos ? [{ id: "fixture",  label: "Fixture"  }] : []),
     ...(tieneTablas  ? [{ id: "tablas",   label: "Tablas"   }] : []),
-    ...(tieneBracket && (p("armado") || p("resultados")) ? [{ id: "bracket",  label: "Bracket"  }] : []),
+    ...(tieneBracket && (p("armado") || p("resultados")) ? [{ id: "bracket",  label: "Llaves"  }] : []),
     ...(tienePlayoff && (p("armado") || p("resultados")) ? [{ id: "playoff",  label: "Play Off" }] : []),
     ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones" }] : []),
   ];
@@ -209,12 +233,12 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
       <HeaderAdmin
         titulo={zona.nombre}
         subtitulo={competencia.nombre + " · " + String(temporada.anio) + " · " + liga.nombre}
-        onBack={onBack}
+        onBack={volver}
       />
 
       {/* Tab bar */}
       <div style={{ background: "#fff", borderBottom: "1px solid #dcfce7", overflowX: "auto" }}>
-        <div style={{ display: "flex", maxWidth: 600, margin: "0 auto", padding: "0 8px" }}>
+        <div className="admin-ancho" style={{ display: "flex", padding: "0 8px" }}>
           {TABS.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
               style={{ padding: "10px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 13, fontWeight: tabVisible === t.id ? 700 : 500, color: tabVisible === t.id ? "#1a3a2a" : "#6b7280", borderBottom: tabVisible === t.id ? "2px solid #4ade80" : "2px solid transparent", whiteSpace: "nowrap" }}>
@@ -224,7 +248,9 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
         </div>
       </div>
 
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, maxWidth: 600, margin: "0 auto" }}>
+      {/* En Reglas se usa todo el ancho en la compu; el resto de las pestañas, por ahora, angostas */}
+      <div className={tabVisible === "config" ? "admin-ancho" : undefined}
+        style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, ...(tabVisible === "config" ? {} : { maxWidth: 600, margin: "0 auto" }) }}>
         {/* Las pestañas eligen la primera categoría al abrirse: esperan a que estén cargadas */}
         {cargandoCats || cargandoClubes ? <Spinner /> : <>
         {tabVisible === "config" && (
@@ -237,9 +263,15 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
             guardar={guardarConfig} guardando={guardandoConfig}
             moverCriterio={moverCriterio}
             publicado={zonaPublicada}
+            hayCambios={hayCambios}
           />
         )}
-        {tabVisible === "config" && <ReconstruirResumen zonaRef={zonaRef} compRef={compRef} />}
+        {tabVisible === "config" && esAdmin && (
+          <>
+            <SeccionLabel>Herramientas (solo admin)</SeccionLabel>
+            <ReconstruirResumen zonaRef={zonaRef} compRef={compRef} />
+          </>
+        )}
         {tabVisible === "participantes" && config.tipo === "copa_club" && (
           <TabParticipantesCopaClub
             clubes={clubes}
@@ -290,14 +322,14 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
         {tabVisible === "tablas" && tieneTablas && (
           <>
             <TabTablas
-              zonaRef={zonaRef} zona={{ ...zona, tipo: config.tipo, puntosPorVictoria: config.puntosPorVictoria, puntosPorEmpate: config.puntosPorEmpate }} grupos={grupos}
+              zonaRef={zonaRef} zona={{ ...zona, tipo: config.tipo, puntosPorVictoria: config.puntosPorVictoria, puntosPorEmpate: config.puntosPorEmpate, criteriosDesempate: config.criteriosDesempate }} grupos={grupos}
               clubes={clubesZona} categorias={categoriasZona}
               tablaConf={tablaConf} setTablaConf={setTablaConf}
               tablaAcumConf={tablaAcumConf} setTablaAcumConf={setTablaAcumConf}
               compRef={compRef}
             />
             <ExportarSection
-              zonaRef={zonaRef} zona={zona}
+              zonaRef={zonaRef} zona={{ ...zona, criteriosDesempate: config.criteriosDesempate }}
               tipo={config.tipo}
               categorias={categoriasZona}
               clubes={clubesZona}
@@ -344,201 +376,230 @@ function derivarTipo(formato, participantes) {
 const tipoToFormato       = { copa_club: "copa", copa: "copa", copa_cat: "eliminatorias", elim_equipos: "eliminatorias", liga: "liga", elim_club: "eliminatorias" };
 const tipoToParticipantes = { copa_club: "clubes", copa: "equipos", copa_cat: "clubes", elim_equipos: "equipos", liga: "clubes", elim_club: "clubes" };
 
-function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, setTablaAcumConf, zonas, zonaId, categorias, guardar, guardando, moverCriterio, publicado }) {
-  const catsSelIds = tablaConf.tablaGeneralCategorias || [];
+// Qué es cada tipo de zona y qué pestañas trae (las mismas reglas que arman las pestañas)
+const FORMATOS = [
+  { id: "liga",          label: "Liga",        linea: "Todos contra todos." },
+  { id: "copa",          label: "Copa",        linea: "Grupos + eliminatorias." },
+  { id: "eliminatorias", label: "Eliminatoria", linea: "Solo cruces de eliminación directa." },
+];
+const PARTICIPANTES = [
+  { id: "clubes",  label: "Clubes con categorías", linea: "Cada club juega con todas sus categorías." },
+  { id: "equipos", label: "Equipos sueltos",       linea: "Sin categorías, por ejemplo torneos de cancha." },
+];
+const DESCRIPCION_TIPO = {
+  liga_clubes:  ["Liga por clubes", "Todos contra todos. Cada club juega con todas sus categorías y hay tabla por categoría (y general, si querés)."],
+  liga_equipos: ["Liga de equipos", "Todos contra todos entre equipos sueltos, sin categorías."],
+  copa_club:    ["Copa por clubes: grupos + eliminatorias", "Los clubes se reparten en grupos y los mejores pasan a un play off que se define sumando las categorías."],
+  copa:         ["Copa de equipos: grupos + eliminatorias", "Los equipos juegan una fase de grupos y después llaves de eliminación."],
+  elim_club:    ["Play off por clubes", "Solo cruces de eliminación entre clubes, sin fase previa. Cada cruce se define sumando las categorías."],
+  elim_equipos: ["Llaves de equipos", "Solo llaves de eliminación directa entre equipos."],
+  copa_cat:     ["Llaves por categoría", "Tipo viejo: llaves de eliminación por categoría. Ya no se puede elegir, pero sigue funcionando."],
+};
+function pestanasDeTipo(tipo, participantes) {
+  return [
+    participantes === "clubes" && "Participantes",
+    ["liga", "copa_club", "copa"].includes(tipo) && "Fixture",
+    ["liga", "copa_club", "copa"].includes(tipo) && "Tablas",
+    ["copa", "copa_cat", "elim_equipos"].includes(tipo) && "Llaves",
+    ["copa_club", "elim_club"].includes(tipo) && "Play Off",
+    "Sanciones",
+  ].filter(Boolean);
+}
+
+// Tabla general / acumulada: activa + visible como una sola elección
+const USO_TABLA = [
+  { id: "no",     label: "No usar" },
+  { id: "panel",  label: "Solo en el panel", linea: "La ves y la exportás; no aparece en el sitio." },
+  { id: "sitio",  label: "En el panel y en el sitio" },
+];
+const usoDe = (activa, visible) => !activa ? "no" : visible ? "sitio" : "panel";
+const desdeUso = uso => ({ activa: uso !== "no", visible: uso === "sitio" });
+
+function Opciones({ opciones, valor, onChange, bloqueado, columnas }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${columnas || opciones.length}, 1fr)`, gap: 8 }}>
+      {opciones.map(o => {
+        const sel = o.id === valor;
+        return (
+          <button key={o.id} type="button" disabled={bloqueado} onClick={() => onChange(o.id)}
+            style={{ textAlign: "left", padding: "10px 12px", borderRadius: 10, cursor: bloqueado ? "default" : "pointer",
+              border: sel ? "2px solid #4ade80" : "1px solid #d1fae5", background: sel ? "#f0fdf4" : "#fff", opacity: bloqueado && !sel ? 0.45 : 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: sel ? "#14532d" : "#374151" }}>{o.label}</div>
+            {o.linea && <div style={{ fontSize: 11, color: "#6b7280", marginTop: 3, lineHeight: 1.35 }}>{o.linea}</div>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, setTablaAcumConf, zonas, zonaId, categorias, guardar, guardando, moverCriterio, publicado, hayCambios }) {
+  const catsSelIds   = tablaConf.tablaGeneralCategorias || [];
+  const formato      = tipoToFormato[config.tipo] || "liga";
+  const participantes = config.tipoParticipantes || tipoToParticipantes[config.tipo] || "clubes";
+  const claveTipo    = config.tipo === "liga" ? `liga_${participantes}` : config.tipo;
+  const [tituloTipo, lineaTipo] = DESCRIPCION_TIPO[claveTipo] || ["", ""];
+  const labelCriterio = Object.fromEntries(CRITERIOS.map(c => [c.id, c.label]));
+
+  function elegir(fmt, parts) {
+    const nuevoTipo = derivarTipo(fmt, parts);
+    setConfig(c => ({ ...c, tipo: nuevoTipo, tipoParticipantes: parts }));
+  }
+
+  const usoGeneral   = usoDe(tablaConf.tablaGeneralActiva, tablaConf.tablaGeneralVisible);
+  const usoAcumulada = usoDe(tablaAcumConf.tablaAcumuladaActiva, tablaAcumConf.tablaAcumuladaVisible);
+
   return (
     <>
-      <SeccionLabel>Tipo de torneo</SeccionLabel>
-      <Card>
-        <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
-          {publicado ? (
-            <>
-              <div style={{ background: "#fef3c7", border: "1px solid #fcd34d", borderRadius: 8, padding: "7px 12px", fontSize: 12, color: "#92400e", fontWeight: 600, marginBottom: 2 }}>
-                🔒 Torneo publicado — formato y participantes bloqueados
-              </div>
-              <Campo label="Formato">
-                <div style={{ padding: "9px 12px", fontSize: 13, color: "#374151", background: "#f9fafb", borderRadius: 10, border: "1px solid #e5e7eb" }}>
-                  {tipoToFormato[config.tipo] === "copa" ? "Copa" : tipoToFormato[config.tipo] === "eliminatorias" ? "Eliminatorias" : "Liga"}
-                </div>
-              </Campo>
-              <Campo label="Participantes">
-                <div style={{ padding: "9px 12px", fontSize: 13, color: "#374151", background: "#f9fafb", borderRadius: 10, border: "1px solid #e5e7eb" }}>
-                  {(config.tipoParticipantes || tipoToParticipantes[config.tipo]) === "clubes" ? "Clubes con categorías" : "Equipos independientes"}
-                </div>
-              </Campo>
-            </>
-          ) : (
-            <>
-              <Campo label="Formato">
-                <SelectAdmin value={tipoToFormato[config.tipo] || "liga"} onChange={e => {
-                  const fmt = e.target.value;
-                  const parts = tipoToParticipantes[config.tipo] || "clubes";
-                  const nuevoTipo = derivarTipo(fmt, parts);
-                  setConfig(c => ({ ...c, tipo: nuevoTipo, tipoParticipantes: nuevoTipo === "copa" || nuevoTipo === "elim_equipos" ? "equipos" : "clubes" }));
-                }}>
-                  <option value="liga">Liga</option>
-                  <option value="copa">Copa</option>
-                  <option value="eliminatorias">Eliminatorias</option>
-                </SelectAdmin>
-              </Campo>
-              <Campo label="Participantes">
-                <SelectAdmin value={config.tipoParticipantes || "clubes"} onChange={e => {
-                  const parts = e.target.value;
-                  const fmt = tipoToFormato[config.tipo] || "liga";
-                  const nuevoTipo = derivarTipo(fmt, parts);
-                  setConfig(c => ({ ...c, tipo: nuevoTipo, tipoParticipantes: parts }));
-                }}>
-                  <option value="clubes">Clubes con categorías</option>
-                  <option value="equipos">Equipos independientes</option>
-                </SelectAdmin>
-              </Campo>
-            </>
-          )}
-        </div>
-      </Card>
-
-      <SeccionLabel>Puntos por categoría</SeccionLabel>
-      <Card>
-        <div style={{ padding: "12px 16px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <Campo label="Victoria">
-            <InputAdmin type="number" min="0" value={config.puntosPorVictoria} onChange={e => setConfig(c => ({ ...c, puntosPorVictoria: parseInt(e.target.value) || 0 }))} />
-          </Campo>
-          <Campo label="Empate">
-            <InputAdmin type="number" min="0" value={config.puntosPorEmpate} onChange={e => setConfig(c => ({ ...c, puntosPorEmpate: parseInt(e.target.value) || 0 }))} />
-          </Campo>
-        </div>
-      </Card>
-
-      <SeccionLabel>Criterios de desempate</SeccionLabel>
-      <Card>
-        <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-          {config.criteriosDesempate.map((cr, i) => (
-            <div key={cr.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <Switch value={cr.activo} onChange={() => {
-                const arr = [...config.criteriosDesempate];
-                arr[i] = { ...arr[i], activo: !arr[i].activo };
-                setConfig(c => ({ ...c, criteriosDesempate: arr }));
-              }} />
-              <span style={{ flex: 1, fontSize: 13, color: "#374151" }}>{cr.label}</span>
-              <div style={{ display: "flex", gap: 4 }}>
-                <BtnFlecha onClick={() => moverCriterio(i, -1)} label="↑" disabled={i === 0} />
-                <BtnFlecha onClick={() => moverCriterio(i, 1)}  label="↓" disabled={i === config.criteriosDesempate.length - 1} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      <SeccionLabel>Disciplina</SeccionLabel>
-      <Card>
-        <div style={{ padding: "12px 16px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <Campo label="Amarillas para suspensión">
-            <InputAdmin type="number" min="1" value={config.amarillasParaSuspension} onChange={e => setConfig(c => ({ ...c, amarillasParaSuspension: parseInt(e.target.value) || 1 }))} />
-          </Campo>
-          <Campo label="Aviso faltan N">
-            <InputAdmin type="number" min="0" value={config.advertenciaFaltanAmarillas} onChange={e => setConfig(c => ({ ...c, advertenciaFaltanAmarillas: parseInt(e.target.value) || 0 }))} />
-          </Campo>
-        </div>
-      </Card>
-
-      <SeccionLabel>Tabla general</SeccionLabel>
-      <Card>
-        <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Switch value={tablaConf.tablaGeneralActiva} onChange={v => setTablaConf(c => ({ ...c, tablaGeneralActiva: v }))} />
-            <span style={{ fontSize: 13, color: "#374151", fontWeight: 600 }}>Tabla general activa</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Switch value={tablaConf.tablaGeneralVisible} onChange={v => setTablaConf(c => ({ ...c, tablaGeneralVisible: v }))} />
-            <span style={{ fontSize: 13, color: "#374151" }}>Visible al público</span>
-          </div>
-        </div>
-      </Card>
-
-      {tablaConf.tablaGeneralActiva && (
-        <>
-          <Card>
-            <div style={{ padding: "12px 16px" }}>
-              <Campo label="Puntos por victoria (tabla general)">
-                <InputAdmin type="number" min="0" value={tablaConf.tablaGeneralPuntosVictoria}
-                  onChange={e => setTablaConf(c => ({ ...c, tablaGeneralPuntosVictoria: parseInt(e.target.value) || 0 }))} />
-              </Campo>
-            </div>
-          </Card>
-
-          {categorias.length > 0 && (
-            <>
-              <SeccionLabel>Categorías que suman a la general</SeccionLabel>
-              <Card>
-                <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-                  {categorias.map(cat => {
-                    const checked = catsSelIds.includes(cat.docId);
-                    return (
-                      <div key={cat.docId} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <Switch value={checked} onChange={() => setTablaConf(c => ({
-                          ...c,
-                          tablaGeneralCategorias: checked
-                            ? c.tablaGeneralCategorias.filter(id => id !== cat.docId)
-                            : [...(c.tablaGeneralCategorias || []), cat.docId],
-                        }))} />
-                        <span style={{ fontSize: 13, color: "#374151" }}>{cat.nombre}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </Card>
-            </>
-          )}
-        </>
-      )}
-
-      {config.tipo !== "copa_club" && (
-        <>
-          <SeccionLabel>Tabla acumulada entre zonas</SeccionLabel>
+      <div className="admin-columnas">
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <SeccionLabel>Tipo de zona</SeccionLabel>
           <Card>
             <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Switch value={tablaAcumConf.tablaAcumuladaActiva} onChange={v => setTablaAcumConf(c => ({ ...c, tablaAcumuladaActiva: v }))} />
-                <span style={{ fontSize: 13, color: "#374151", fontWeight: 600 }}>Tabla acumulada activa</span>
+              {publicado && (
+                <div style={{ background: "#fef3c7", border: "1px solid #fcd34d", borderRadius: 8, padding: "7px 12px", fontSize: 12, color: "#92400e", fontWeight: 600 }}>
+                  🔒 Fixture publicado: el tipo de zona no se puede cambiar
+                </div>
+              )}
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>1. Formato</div>
+                <Opciones opciones={FORMATOS} valor={formato} bloqueado={publicado} onChange={f => elegir(f, participantes)} />
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Switch value={tablaAcumConf.tablaAcumuladaVisible} onChange={v => setTablaAcumConf(c => ({ ...c, tablaAcumuladaVisible: v }))} />
-                <span style={{ fontSize: 13, color: "#374151" }}>Visible al público</span>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>2. Quiénes participan</div>
+                <Opciones opciones={PARTICIPANTES} valor={participantes} bloqueado={publicado} onChange={p => elegir(formato, p)} />
               </div>
+              {tituloTipo && (
+                <div style={{ background: "#1a3a2a", borderRadius: 10, padding: "11px 13px" }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: "#4ade80" }}>{tituloTipo}</div>
+                  <div style={{ fontSize: 12, color: "#d1fae5", marginTop: 3, lineHeight: 1.4 }}>{lineaTipo}</div>
+                  <div style={{ fontSize: 11, color: "#86efac", marginTop: 6 }}>Pestañas: {pestanasDeTipo(config.tipo, participantes).join(", ")}</div>
+                </div>
+              )}
             </div>
           </Card>
 
-          {tablaAcumConf.tablaAcumuladaActiva && zonas.length > 0 && (
-            <>
-              <SeccionLabel>Zonas que suman a la tabla acumulada</SeccionLabel>
-              <Card>
-                <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-                  {zonas.map(z => {
-                    const checked = (tablaAcumConf.tablaAcumuladaZonas || []).includes(z.docId);
-                    return (
-                      <div key={z.docId} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <Switch value={checked} onChange={() => setTablaAcumConf(c => ({
-                          ...c,
-                          tablaAcumuladaZonas: checked
-                            ? (c.tablaAcumuladaZonas || []).filter(id => id !== z.docId)
-                            : [...(c.tablaAcumuladaZonas || []), z.docId],
-                        }))} />
-                        <span style={{ fontSize: 13, color: "#374151" }}>
-                          {z.nombre}{z.docId === zonaId ? <span style={{ fontSize: 11, color: "#9ca3af" }}> (esta zona)</span> : ""}
-                        </span>
+          <SeccionLabel>Puntos</SeccionLabel>
+          <Card>
+            <div style={{ padding: "12px 16px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <Campo label="Por victoria">
+                <InputAdmin type="number" min="0" value={config.puntosPorVictoria} onChange={e => setConfig(c => ({ ...c, puntosPorVictoria: parseInt(e.target.value) || 0 }))} />
+              </Campo>
+              <Campo label="Por empate">
+                <InputAdmin type="number" min="0" value={config.puntosPorEmpate} onChange={e => setConfig(c => ({ ...c, puntosPorEmpate: parseInt(e.target.value) || 0 }))} />
+              </Campo>
+            </div>
+          </Card>
+
+          <SeccionLabel>Desempate</SeccionLabel>
+          <Card>
+            <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.4 }}>
+                La tabla se ordena primero por <b>puntos</b>. Si hay empate, se usan los criterios prendidos, de arriba hacia abajo.
+              </div>
+              {config.criteriosDesempate.map((cr, i) => (
+                <div key={cr.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <Switch value={cr.activo} onChange={() => {
+                    const arr = [...config.criteriosDesempate];
+                    arr[i] = { ...arr[i], activo: !arr[i].activo };
+                    setConfig(c => ({ ...c, criteriosDesempate: arr }));
+                  }} />
+                  <span style={{ flex: 1, fontSize: 13, color: cr.activo ? "#111827" : "#9ca3af" }}>{labelCriterio[cr.id] || cr.id}</span>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <BtnFlecha onClick={() => moverCriterio(i, -1)} label="↑" disabled={i === 0} />
+                    <BtnFlecha onClick={() => moverCriterio(i, 1)}  label="↓" disabled={i === config.criteriosDesempate.length - 1} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <SeccionLabel>Tabla general</SeccionLabel>
+          <Card>
+            <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.4 }}>Suma los partidos de varias categorías en una sola tabla de clubes.</div>
+              <Opciones opciones={USO_TABLA} valor={usoGeneral} columnas={3}
+                onChange={u => { const d = desdeUso(u); setTablaConf(c => ({ ...c, tablaGeneralActiva: d.activa, tablaGeneralVisible: d.visible })); }} />
+              {tablaConf.tablaGeneralActiva && (
+                <>
+                  <Campo label="Puntos por victoria (tabla general)">
+                    <InputAdmin type="number" min="0" value={tablaConf.tablaGeneralPuntosVictoria}
+                      onChange={e => setTablaConf(c => ({ ...c, tablaGeneralPuntosVictoria: parseInt(e.target.value) || 0 }))} />
+                  </Campo>
+                  {categorias.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 8 }}>Categorías que suman</div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {categorias.map(cat => {
+                          const checked = catsSelIds.includes(cat.docId);
+                          return (
+                            <div key={cat.docId} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                              <Switch value={checked} onChange={() => setTablaConf(c => ({
+                                ...c,
+                                tablaGeneralCategorias: checked
+                                  ? c.tablaGeneralCategorias.filter(id => id !== cat.docId)
+                                  : [...(c.tablaGeneralCategorias || []), cat.docId],
+                              }))} />
+                              <span style={{ fontSize: 13, color: "#374151" }}>{cat.nombre}</span>
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </Card>
+
+          {config.tipo !== "copa_club" && (
+            <>
+              <SeccionLabel>Tabla acumulada entre zonas</SeccionLabel>
+              <Card>
+                <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.4 }}>Suma los partidos de esta zona con los de otras zonas de la competencia.</div>
+                  <Opciones opciones={USO_TABLA} valor={usoAcumulada} columnas={3}
+                    onChange={u => { const d = desdeUso(u); setTablaAcumConf(c => ({ ...c, tablaAcumuladaActiva: d.activa, tablaAcumuladaVisible: d.visible })); }} />
+                  {tablaAcumConf.tablaAcumuladaActiva && zonas.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 8 }}>Zonas que suman</div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {zonas.map(z => {
+                          const checked = (tablaAcumConf.tablaAcumuladaZonas || []).includes(z.docId);
+                          return (
+                            <div key={z.docId} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                              <Switch value={checked} onChange={() => setTablaAcumConf(c => ({
+                                ...c,
+                                tablaAcumuladaZonas: checked
+                                  ? (c.tablaAcumuladaZonas || []).filter(id => id !== z.docId)
+                                  : [...(c.tablaAcumuladaZonas || []), z.docId],
+                              }))} />
+                              <span style={{ fontSize: 13, color: "#374151" }}>
+                                {z.nombre}{z.docId === zonaId ? <span style={{ fontSize: 11, color: "#9ca3af" }}> (esta zona)</span> : ""}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </Card>
             </>
           )}
-        </>
-      )}
+        </div>
+      </div>
 
-      <BtnPrimary onClick={guardar} disabled={guardando} fullWidth>
-        {guardando ? "Guardando..." : "Guardar configuración"}
-      </BtnPrimary>
+      <div style={{ position: "sticky", bottom: 0, zIndex: 5, paddingTop: 6, paddingBottom: 10, background: "linear-gradient(transparent, #f0fdf4 30%)" }}>
+        {hayCambios && (
+          <div style={{ fontSize: 12, fontWeight: 600, color: "#92400e", textAlign: "center", marginBottom: 6 }}>Tenés cambios sin guardar</div>
+        )}
+        <BtnPrimary onClick={guardar} disabled={guardando || !hayCambios} fullWidth>
+          {guardando ? "Guardando..." : hayCambios ? "Guardar reglas" : "✓ Reglas guardadas"}
+        </BtnPrimary>
+      </div>
     </>
   );
 }
@@ -1116,24 +1177,8 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
   }
 
   function computarTablaGrupo(grupoClubs, grupoPartidos) {
-    const m = {};
-    grupoClubs.forEach(c => { m[c.docId] = { ...c, pj: 0, g: 0, e: 0, p: 0, gf: 0, gc: 0, pts: 0, descuento: 0 }; });
-    grupoPartidos
-      .filter(p => !p.esLibre && p.jugado && p.golesLocal != null && p.golesVisitante != null)
-      .forEach(p => {
-        const loc = m[p.localId], vis = m[p.visitanteId];
-        if (!loc || !vis) return;
-        loc.pj++; vis.pj++;
-        loc.gf += p.golesLocal; loc.gc += p.golesVisitante;
-        vis.gf += p.golesVisitante; vis.gc += p.golesLocal;
-        if (p.perdidoAmbos)                        { loc.p++; vis.p++; }
-        else if (p.golesLocal > p.golesVisitante) { loc.g++; vis.p++; loc.pts += pVact; }
-        else if (p.golesLocal < p.golesVisitante) { vis.g++; loc.p++; vis.pts += pVact; }
-        else                                       { loc.e++; vis.e++; loc.pts += pEact; vis.pts += pEact; }
-      });
-    // m solo tiene los clubes del grupo, por lo que sanciones de otros grupos se ignoran automáticamente
-    sanciones.forEach(s => { if (m[s.clubId]) { m[s.clubId].pts -= s.puntos; m[s.clubId].descuento += s.puntos; } });
-    return Object.values(m).sort((a, b) => b.pts - a.pts || (b.gf - b.gc) - (a.gf - a.gc) || b.gf - a.gf);
+    // m solo tiene los clubes del grupo: las sanciones de otros grupos no cuentan
+    return calcularTabla({ clubes: grupoClubs, partidos: grupoPartidos, sanciones, pV: pVact, pE: pEact, criterios: zona.criteriosDesempate });
   }
 
   async function guardarSancion(san) {
@@ -1358,25 +1403,9 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
   // Para acumulada se usan los puntos de esta zona
   const pE = zona.puntosPorEmpate ?? 1;
 
-  const tabla = useMemo(() => {
-    const m = {};
-    clubes.forEach(c => { m[c.docId] = { ...c, pj: 0, g: 0, e: 0, p: 0, gf: 0, gc: 0, pts: 0, descuento: 0 }; });
-    partidos
-      .filter(p => !p.esLibre && p.jugado && p.golesLocal != null && p.golesVisitante != null)
-      .forEach(p => {
-        const loc = m[p.localId], vis = m[p.visitanteId];
-        if (!loc || !vis) return;
-        loc.pj++; vis.pj++;
-        loc.gf += p.golesLocal; loc.gc += p.golesVisitante;
-        vis.gf += p.golesVisitante; vis.gc += p.golesLocal;
-        if (p.perdidoAmbos)                        { loc.p++; vis.p++; }
-        else if (p.golesLocal > p.golesVisitante) { loc.g++; vis.p++; loc.pts += pV; }
-        else if (p.golesLocal < p.golesVisitante) { vis.g++; loc.p++; vis.pts += pV; }
-        else                                       { loc.e++; vis.e++; loc.pts += pE; vis.pts += pE; }
-      });
-    sanciones.forEach(s => { if (m[s.clubId]) { m[s.clubId].pts -= s.puntos; m[s.clubId].descuento += s.puntos; } });
-    return Object.values(m).sort((a, b) => b.pts - a.pts || (b.gf - b.gc) - (a.gf - a.gc) || b.gf - a.gf);
-  }, [partidos, sanciones, pV, pE, clubes]);
+  const tabla = useMemo(
+    () => calcularTabla({ clubes, partidos, sanciones, pV, pE, criterios: zona.criteriosDesempate }),
+    [partidos, sanciones, pV, pE, clubes, zona.criteriosDesempate]);
 
   async function guardarSancion(san) {
     const nuevas = typeof modalSancion === "number"

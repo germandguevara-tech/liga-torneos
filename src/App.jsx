@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, createContext, useContext } from "react";
 import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
 import { leerPartidosCategoria } from "./partidosResumen";
-import { aplicarCabecera } from "./ligaActual";
+import { aplicarCabecera } from "./ligaActual";import { calcularTabla } from "./utils/tablaPosiciones";
+
 
 // Liga que muestra la app: la fija main.jsx antes de mostrarla, según el dominio (ver ligaActual.js)
 let LIGA_ID = import.meta.env.VITE_LIGA_ID || "lifhur";
@@ -92,28 +93,7 @@ function sortCategorias(cats) {
   });
 }
 
-// ── Lógica de tabla ───────────────────────────────────────────────────────────
-function calcularTabla(clubes, partidos, sanciones = [], pV = 3, pE = 1) {
-  return clubes.map(club => {
-    const jugados = partidos.filter(p => p.jugado && !p.esLibre && (p.localId === club.docId || p.visitanteId === club.docId));
-    let g = 0, e = 0, p = 0, gf = 0, gc = 0;
-    jugados.forEach(par => {
-      const esLocal = par.localId === club.docId;
-      const propios = esLocal ? (par.golesLocal ?? 0) : (par.golesVisitante ?? 0);
-      const ajenos  = esLocal ? (par.golesVisitante ?? 0) : (par.golesLocal ?? 0);
-      gf += propios; gc += ajenos;
-      if (par.perdidoAmbos) p++;
-      else if (propios > ajenos) g++;
-      else if (propios === ajenos) e++;
-      else p++;
-    });
-    const descuento = sanciones
-      .filter(s => s.clubId === club.docId)
-      .reduce((sum, s) => sum + (s.puntos || s.pts || 0), 0);
-    const pts       = Math.max(0, g * pV + e * pE - descuento);
-    return { ...club, pj: jugados.length, g, e, p, gf, gc, dg: gf - gc, descuento, pts };
-  }).sort((a, b) => b.pts - a.pts || b.dg - a.dg || b.gf - a.gf);
-}
+// ── Lógica de tabla: src/utils/tablaPosiciones.js (la misma que usa el panel) ──
 
 // ── Perfil desde goleadores: carga el doc del jugador y delega a VistaJugador ──
 function VistaGoleadorPerfil({ nombre, clubId, partidos, clubes, ligaId, onBack }) {
@@ -372,8 +352,8 @@ function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack }) {
 }
 
 // ── Tabs de contenido ─────────────────────────────────────────────────────────
-function TabPosiciones({ clubes, partidos, sanciones, pV, onVerEquipo, esResumen }) {
-  const tabla = useMemo(() => calcularTabla(clubes, partidos, sanciones, pV), [clubes, partidos, sanciones, pV]);
+function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, onVerEquipo, esResumen }) {
+  const tabla = useMemo(() => calcularTabla({ clubes, partidos, sanciones, pV, pE, criterios }), [clubes, partidos, sanciones, pV, pE, criterios]);
   const cols  = "20px 1fr 36px 28px 24px 24px 24px 32px";
 
   const ultimaFecha = useMemo(() => {
@@ -1247,7 +1227,7 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias }) {
         return (
           <div key={grupo.id}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 8 }}>{grupo.nombre}</div>
-            <TabPosiciones clubes={grupoClubs} partidos={grupoPartidos} sanciones={sanciones} pV={pVActivo} esResumen={selId === "__general__"} />
+            <TabPosiciones clubes={grupoClubs} partidos={grupoPartidos} sanciones={sanciones} pV={pVActivo} pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} esResumen={selId === "__general__"} />
           </div>
         );
       })}
@@ -1257,9 +1237,9 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias }) {
 
 // ── Vista zona ────────────────────────────────────────────────────────────────
 const TABS_LIGA      = ["Posiciones", "Fixture", "Fair Play", "Goleadores", "Vallas", "Sancionados"];
-const TABS_COPA      = ["Bracket", "Posiciones", "Fixture", "Goleadores", "Sancionados"];
+const TABS_COPA      = ["Llaves", "Posiciones", "Fixture", "Goleadores", "Sancionados"];
 const TABS_COPA_CLUB = ["Fixture", "Tablas", "Play Off", "Sancionados"];
-const TABS_ELIM      = ["Bracket", "Sancionados"];
+const TABS_ELIM      = ["Llaves", "Sancionados"];
 const TABS_ELIM_CLUB = ["Play Off"];
 
 function VistaZona({ liga, temporada, competencia, zona, onBack }) {
@@ -1275,7 +1255,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
   const [partidos,   setPartidos]   = useState([]);
   const [sanciones,  setSanciones]  = useState([]);
   const [cargando,   setCargando]   = useState(false);
-  const [tab,          setTab]          = useState(esElimClub ? "Play Off" : esCopaClub ? "Fixture" : esCopa ? "Bracket" : "Posiciones");
+  const [tab,          setTab]          = useState(esElimClub ? "Play Off" : esCopaClub ? "Fixture" : esCopa ? "Llaves" : "Posiciones");
   const [partidoSel,   setPartidoSel]   = useState(null);
   const [clubSel,      setClubSel]      = useState(null);
   const [goleadorSel,  setGoleadorSel]  = useState(null); // { nombre, clubId }
@@ -1477,11 +1457,12 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
             {tab === "Posiciones" && (
               <TabPosiciones
                 clubes={clubes} partidos={partidos} sanciones={sanciones} pV={pV}
+                pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate}
                 onVerEquipo={catSel !== "__general__" ? setClubSel : undefined}
                 esResumen={esResumen}
               />
             )}
-            {tab === "Bracket" && <TabBracket zonaRef={zonaRef} zona={zona} clubes={clubes} categorias={categorias} />}
+            {tab === "Llaves" && <TabBracket zonaRef={zonaRef} zona={zona} clubes={clubes} categorias={categorias} />}
             {tab === "Fixture" && <TabFixture partidos={partidos} clubes={clubes} onVerPartido={setPartidoSel} />}
             {tab === "Fair Play"   && <TabFairPlay partidos={partidos} clubes={clubes} />}
             {tab === "Goleadores"  && <TabGoleadores partidos={partidos} clubes={clubes} onVerJugador={setGoleadorSel} />}

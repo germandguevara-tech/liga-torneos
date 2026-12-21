@@ -5,6 +5,7 @@ import { db, storage } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { HistorialModal } from "../registro";
+import { useReglasZona } from "../reglasZona";
 import { usePuedeAca, CompetenciaActualContext } from "../permisos";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
@@ -642,6 +643,8 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
   const [gl,           setGl]           = useState(partido.golesLocal     != null ? String(partido.golesLocal)     : "");
   const [gv,           setGv]           = useState(partido.golesVisitante != null ? String(partido.golesVisitante) : "");
   const [perdidoAmbos, setPerdidoAmbos] = useState(partido.perdidoAmbos ?? false);
+  const [wo,           setWo]           = useState(partido.wo || "");   // "local" | "visitante": no se presentó
+  const reglas = useReglasZona();
   const [guardando,    setGuardando]    = useState(false);
   const [error,        setError]        = useState("");
 
@@ -652,7 +655,19 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
   const origGl           = partido.golesLocal     != null ? String(partido.golesLocal)     : "";
   const origGv           = partido.golesVisitante != null ? String(partido.golesVisitante) : "";
   const origPerdidoAmbos = partido.perdidoAmbos ?? false;
-  const isDirty = jugado !== origJugado || (jugado && (gl !== origGl || gv !== origGv || perdidoAmbos !== origPerdidoAmbos));
+  const origWo           = partido.wo || "";
+  const isDirty = jugado !== origJugado || (jugado && (gl !== origGl || gv !== origGv || perdidoAmbos !== origPerdidoAmbos || wo !== origWo));
+
+  // Marca quién no se presentó (o nada) y carga el resultado de la regla de la zona
+  function marcarWo(quien) {
+    setError("");
+    setPerdidoAmbos(false);
+    setWo(quien);
+    if (!quien) return;
+    const ganador = String(reglas.woGoles ?? 2);
+    setGl(quien === "local" ? "0" : ganador);
+    setGv(quien === "local" ? ganador : "0");
+  }
 
   const totalResultado = (partido.golesLocal ?? 0) + (partido.golesVisitante ?? 0);
   const sinGoles = partido.jugado && (partido.goles || []).reduce((s, g) => s + (g.cantidad || 1), 0) !== totalResultado;
@@ -670,6 +685,9 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
         golesLocal:     jugado ? (perdidoAmbos ? 0 : parseInt(gl))     : null,
         golesVisitante: jugado ? (perdidoAmbos ? 0 : parseInt(gv))     : null,
         perdidoAmbos:   jugado ? perdidoAmbos : false,
+        wo:             jugado && wo ? wo : null,
+        // el castigo queda guardado en el partido: si después cambia la regla, este W.O. no cambia
+        woDescuento:    jugado && wo ? (wo === origWo && partido.woDescuento != null ? partido.woDescuento : (reglas.woDescuento ?? 0)) : null,
         goles:    jugado ? (partido.goles    || []) : [],
         tarjetas: jugado ? (partido.tarjetas || []) : [],
       });
@@ -689,10 +707,10 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
           </div>
           {jugado ? (
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-              <input type="number" min="0" value={gl} disabled={!puedeResultado} onChange={e => { setGl(e.target.value); setError(""); }}
+              <input type="number" min="0" value={gl} disabled={!puedeResultado || !!wo} onChange={e => { setGl(e.target.value); setError(""); }}
                 style={{ width: 40, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px", fontSize: 14, fontWeight: 700, color: "#111827", background: "#fff", outline: "none" }} />
               <span style={{ color: "#9ca3af", fontWeight: 700 }}>—</span>
-              <input type="number" min="0" value={gv} disabled={!puedeResultado} onChange={e => { setGv(e.target.value); setError(""); }}
+              <input type="number" min="0" value={gv} disabled={!puedeResultado || !!wo} onChange={e => { setGv(e.target.value); setError(""); }}
                 style={{ width: 40, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px", fontSize: 14, fontWeight: 700, color: "#111827", background: "#fff", outline: "none" }} />
             </div>
           ) : (
@@ -705,22 +723,33 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
             </span>
           </div>
         </div>
-        {/* Partido perdido para ambos */}
+        {/* Perdido para ambos / W.O. (no se presentó un equipo) */}
         {jugado && (
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, cursor: "pointer" }}>
-            <input type="checkbox" checked={perdidoAmbos} disabled={!puedeResultado} onChange={e => { setPerdidoAmbos(e.target.checked); setError(""); }}
-              style={{ width: 11, height: 11, accentColor: "#dc2626", cursor: "pointer" }} />
-            <span style={{ fontSize: 10, color: perdidoAmbos ? "#dc2626" : "#9ca3af" }}>
-              Perdido para ambos
-            </span>
-          </label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 14px", marginTop: 4 }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+              <input type="checkbox" checked={perdidoAmbos} disabled={!puedeResultado} onChange={e => { setPerdidoAmbos(e.target.checked); if (e.target.checked) setWo(""); setError(""); }}
+                style={{ width: 11, height: 11, accentColor: "#dc2626", cursor: "pointer" }} />
+              <span style={{ fontSize: 10, color: perdidoAmbos ? "#dc2626" : "#9ca3af" }}>
+                Perdido para ambos
+              </span>
+            </label>
+            {["local", "visitante"].map(q => (
+              <label key={q} style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                <input type="checkbox" checked={wo === q} disabled={!puedeResultado} onChange={e => marcarWo(e.target.checked ? q : "")}
+                  style={{ width: 11, height: 11, accentColor: "#d97706", cursor: "pointer" }} />
+                <span style={{ fontSize: 10, color: wo === q ? "#b45309" : "#9ca3af" }}>
+                  W.O.: no se presentó {q === "local" ? (lClub?.nombre || partido.localNombre || "el local") : (vClub?.nombre || partido.visitanteNombre || "el visitante")}
+                </span>
+              </label>
+            ))}
+          </div>
         )}
         {/* Error */}
         {error && <div style={{ fontSize: 11, color: "#dc2626", marginTop: 4 }}>{error}</div>}
         {/* Controls */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
           {puedeResultado
-            ? <Switch value={jugado} onChange={v => { setJugado(v); if (!v) { setGl(""); setGv(""); setPerdidoAmbos(false); } setError(""); }} />
+            ? <Switch value={jugado} onChange={v => { setJugado(v); if (!v) { setGl(""); setGv(""); setPerdidoAmbos(false); setWo(""); } setError(""); }} />
             : null}
           <span style={{ fontSize: 11, color: "#6b7280", flex: 1 }}>{puedeResultado ? "Jugado" : (jugado ? "Jugado" : "Sin jugar")}</span>
           {sinGoles && (

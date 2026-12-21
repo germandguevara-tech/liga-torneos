@@ -7,7 +7,8 @@ import { usePuede, usePuedeAca, usePermisos, LigaActualContext, CompetenciaActua
 import FixtureCopaClub from "./FixtureCopaClub";
 import BracketAdmin   from "./BracketAdmin";
 import ReconstruirResumen from "../ReconstruirResumen";
-import { calcularTabla, criteriosDeZona, CRITERIOS } from "../../utils/tablaPosiciones";
+import { calcularTabla, criteriosDeZona, CRITERIOS, coloresDeZona, colorDeFila, leyendaColores, TONOS } from "../../utils/tablaPosiciones";
+import { ReglasZonaContext, REGLAS_WO_POR_DEFECTO } from "../reglasZona";
 import { exportarTablasExcel, exportarFechaExcel } from "../utils/exportarExcel";
 
 export default function ZonaAdmin(props) {
@@ -44,6 +45,13 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     puntosPorVictoria:          zona.puntosPorVictoria          ?? 3,
     puntosPorEmpate:            zona.puntosPorEmpate            ?? 1,
     criteriosDesempate:         criteriosDeZona(zona.criteriosDesempate),
+    colorPrimero:               zona.colorPrimero               ?? true,
+    clasificanHasta:            zona.clasificanHasta            ?? 0,
+    colorPrimeroTono:           zona.colorPrimeroTono           ?? "amarillo",
+    colorClasificaTono:         zona.colorClasificaTono         ?? "verde",
+    mostrarLeyenda:             zona.mostrarLeyenda             ?? true,
+    woGoles:                    zona.woGoles                    ?? REGLAS_WO_POR_DEFECTO.woGoles,
+    woDescuento:                zona.woDescuento                ?? REGLAS_WO_POR_DEFECTO.woDescuento,
     amarillasParaSuspension:    zona.amarillasParaSuspension    ?? 3,
     advertenciaFaltanAmarillas: zona.advertenciaFaltanAmarillas ?? 1,
   });
@@ -90,6 +98,8 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     return JSON.stringify({ reglas, general, acumulada });
   };
   const [firmaGuardada, setFirmaGuardada] = useState(null);
+  // Reglas de W.O. ya guardadas (las usa la carga de resultados del fixture)
+  const [woGuardado, setWoGuardado] = useState({ woGoles: config.woGoles, woDescuento: config.woDescuento });
   const firmaActual = firmaReglas();
   useEffect(() => { if (firmaGuardada === null) setFirmaGuardada(firmaActual); }, [firmaGuardada, firmaActual]);
   const hayCambios = firmaGuardada !== null && firmaActual !== firmaGuardada;
@@ -156,6 +166,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     try {
       await updateDoc(zonaRef, { ...reglas, ...general, ...acumulada });
       setFirmaGuardada(firmaReglas());
+      setWoGuardado({ woGoles: reglas.woGoles, woDescuento: reglas.woDescuento });
     } catch (e) {
       window.alert("No se pudo guardar: " + e.message);
     }
@@ -229,6 +240,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   const tabVisible = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
 
   return (
+    <ReglasZonaContext.Provider value={woGuardado}>
     <div style={{ minHeight: "100vh", background: "#f0fdf4", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
       <HeaderAdmin
         titulo={zona.nombre}
@@ -322,7 +334,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
         {tabVisible === "tablas" && tieneTablas && (
           <>
             <TabTablas
-              zonaRef={zonaRef} zona={{ ...zona, tipo: config.tipo, puntosPorVictoria: config.puntosPorVictoria, puntosPorEmpate: config.puntosPorEmpate, criteriosDesempate: config.criteriosDesempate }} grupos={grupos}
+              zonaRef={zonaRef} zona={{ ...zona, tipo: config.tipo, puntosPorVictoria: config.puntosPorVictoria, puntosPorEmpate: config.puntosPorEmpate, criteriosDesempate: config.criteriosDesempate, colorPrimero: config.colorPrimero, clasificanHasta: config.clasificanHasta, colorPrimeroTono: config.colorPrimeroTono, colorClasificaTono: config.colorClasificaTono, mostrarLeyenda: config.mostrarLeyenda }} grupos={grupos}
               clubes={clubesZona} categorias={categoriasZona}
               tablaConf={tablaConf} setTablaConf={setTablaConf}
               tablaAcumConf={tablaAcumConf} setTablaAcumConf={setTablaAcumConf}
@@ -360,6 +372,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
       </div>
 
     </div>
+    </ReglasZonaContext.Provider>
   );
 }
 
@@ -433,6 +446,25 @@ function Opciones({ opciones, valor, onChange, bloqueado, columnas }) {
   );
 }
 
+// Fila de colores para elegir con un toque
+function ElegirTono({ valor, onChange }) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, paddingLeft: 2 }}>
+      {TONOS.map(t => {
+        const sel = t.id === valor;
+        return (
+          <button key={t.id} type="button" title={t.nombre} onClick={() => onChange(t.id)}
+            style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 9px 4px 5px", borderRadius: 999, cursor: "pointer", fontSize: 11,
+              border: sel ? `2px solid ${t.barra}` : "1px solid #e5e7eb", background: "#fff", color: sel ? "#111827" : "#6b7280", fontWeight: sel ? 700 : 500 }}>
+            <span style={{ width: 16, height: 16, borderRadius: 4, background: t.fondo, boxShadow: `inset 4px 0 0 ${t.barra}`, border: "1px solid #e5e7eb" }} />
+            {t.nombre}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, setTablaAcumConf, zonas, zonaId, categorias, guardar, guardando, moverCriterio, publicado, hayCambios }) {
   const catsSelIds   = tablaConf.tablaGeneralCategorias || [];
   const formato      = tipoToFormato[config.tipo] || "liga";
@@ -440,6 +472,7 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
   const claveTipo    = config.tipo === "liga" ? `liga_${participantes}` : config.tipo;
   const [tituloTipo, lineaTipo] = DESCRIPCION_TIPO[claveTipo] || ["", ""];
   const labelCriterio = Object.fromEntries(CRITERIOS.map(c => [c.id, c.label]));
+  const conTabla      = ["liga", "copa_club", "copa"].includes(config.tipo);
 
   function elegir(fmt, parts) {
     const nuevoTipo = derivarTipo(fmt, parts);
@@ -491,6 +524,32 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
             </div>
           </Card>
 
+          {conTabla && (
+            <>
+              <SeccionLabel>W.O. (no se presenta un equipo)</SeccionLabel>
+              <Card>
+                <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.4 }}>
+                    Al cargar el resultado marcás qué equipo no se presentó y se carga solo este resultado.
+                    "Perdido para ambos" sigue igual.
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                    <Campo label="Goles para el que se presentó">
+                      <InputAdmin type="number" min="0" value={config.woGoles} onChange={e => setConfig(c => ({ ...c, woGoles: parseInt(e.target.value) || 0 }))} />
+                    </Campo>
+                    <Campo label="Puntos que se le restan al que faltó">
+                      <InputAdmin type="number" min="0" value={config.woDescuento} onChange={e => setConfig(c => ({ ...c, woDescuento: parseInt(e.target.value) || 0 }))} />
+                    </Campo>
+                  </div>
+                  <div style={{ fontSize: 11, color: "#9ca3af" }}>
+                    Queda {config.woGoles} a 0 para el que se presentó{config.woDescuento > 0 ? ` y al que faltó se le restan ${config.woDescuento} punto${config.woDescuento === 1 ? "" : "s"}` : ""}.
+                    Los W.O. ya cargados no cambian si después modificás esto.
+                  </div>
+                </div>
+              </Card>
+            </>
+          )}
+
           <SeccionLabel>Desempate</SeccionLabel>
           <Card>
             <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
@@ -516,6 +575,60 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {conTabla && (
+            <>
+              <SeccionLabel>Colores de la tabla</SeccionLabel>
+              <Card>
+                <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <Switch value={config.colorPrimero} onChange={() => setConfig(c => ({ ...c, colorPrimero: !c.colorPrimero }))} />
+                      <span style={{ flex: 1, fontSize: 13, color: "#374151" }}>Pintar al 1º</span>
+                    </div>
+                    {config.colorPrimero && <ElegirTono valor={config.colorPrimeroTono} onChange={id => setConfig(c => ({ ...c, colorPrimeroTono: id }))} />}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span style={{ flex: 1, fontSize: 13, color: "#374151" }}>Clasifican hasta el puesto</span>
+                      <div style={{ width: 80 }}>
+                        <InputAdmin type="number" min="0" value={config.clasificanHasta} onChange={e => setConfig(c => ({ ...c, clasificanHasta: Math.max(0, parseInt(e.target.value) || 0) }))} />
+                      </div>
+                    </div>
+                    {config.clasificanHasta > 0 && <ElegirTono valor={config.colorClasificaTono} onChange={id => setConfig(c => ({ ...c, colorClasificaTono: id }))} />}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Switch value={config.mostrarLeyenda} onChange={() => setConfig(c => ({ ...c, mostrarLeyenda: !c.mostrarLeyenda }))} />
+                    <span style={{ flex: 1, fontSize: 13, color: "#374151" }}>Mostrar leyenda debajo de la tabla</span>
+                  </div>
+                  {(() => {
+                    const cols = coloresDeZona(config);
+                    const ley = leyendaColores(cols, { aunqueEsteApagada: true });
+                    if (!ley.length) return null;
+                    return (
+                      <div style={{ border: "1px solid #e5e7eb", borderRadius: 8, overflow: "hidden" }}>
+                        {[0, 1, 2].map(i => {
+                          const c = colorDeFila(i, cols);
+                          return (
+                            <div key={i} style={{ padding: "5px 10px", fontSize: 12, color: "#374151", background: c?.fondo || "#fff", boxShadow: c ? `inset 4px 0 0 ${c.barra}` : undefined, borderTop: i ? "1px solid #f3f4f6" : "none" }}>
+                              {i + 1}º · Club de ejemplo
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                  <div style={{ fontSize: 11, color: "#9ca3af", lineHeight: 1.4 }}>
+                    {(() => {
+                      const ley = leyendaColores(coloresDeZona(config), { aunqueEsteApagada: true });
+                      if (!ley.length) return "La tabla se ve sin colores. Poné 0 para no pintar clasificados.";
+                      return (config.mostrarLeyenda ? "Leyenda: " : "Sin leyenda (los colores se ven igual): ") + ley.map(x => x.texto).join(" · ") + ". Vale para todas las tablas de esta zona.";
+                    })()}
+                  </div>
+                </div>
+              </Card>
+            </>
+          )}
+
           <SeccionLabel>Tabla general</SeccionLabel>
           <Card>
             <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
@@ -676,7 +789,7 @@ function TabParticipantes({ clubes, categorias, cargando, participantesIds, setP
               <Card key={cat.docId}>
                 <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Visible" : "Oculta"}</span>
+                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
                   <Switch value={visible} onChange={() => setCatVisibilidad(prev => ({ ...prev, [cat.docId]: !visible }))} />
                 </div>
               </Card>
@@ -734,7 +847,7 @@ function TabParticipantes({ clubes, categorias, cargando, participantesIds, setP
               <Card key={cat.docId}>
                 <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Visible" : "Oculta"}</span>
+                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
                   <Switch value={visible} onChange={() => setCatVisibilidad(prev => ({ ...prev, [cat.docId]: !visible }))} />
                 </div>
               </Card>
@@ -871,7 +984,7 @@ function TabParticipantes({ clubes, categorias, cargando, participantesIds, setP
               <Card key={cat.docId}>
                 <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Visible" : "Oculta"}</span>
+                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
                   <Switch value={visible} onChange={() => toggleVisibleCat(cat.docId, visible)} />
                   <button onClick={() => quitarCat(cat.docId)} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 20, lineHeight: 1, padding: "2px 6px" }}>×</button>
                 </div>
@@ -929,7 +1042,7 @@ function TabParticipantesCopaClub({ clubes, categorias, cargando, grupos, setGru
             <Card key={cat.docId}>
               <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Visible" : "Oculta"}</span>
+                <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
                 <Switch value={visible} onChange={() => setCatVisibilidad(prev => ({ ...prev, [cat.docId]: !visible }))} />
               </div>
             </Card>
@@ -1041,7 +1154,7 @@ function TabParticipantesCopaClub({ clubes, categorias, cargando, grupos, setGru
               <Card key={cat.docId}>
                 <div style={{ padding: "10px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
-                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Visible" : "Oculta"}</span>
+                  <span style={{ fontSize: 11, color: visible ? "#166534" : "#6b7280" }}>{visible ? "Tabla visible" : "Tabla oculta"}</span>
                   <Switch value={visible} onChange={() => toggleVisibleCat(cat.docId, visible)} />
                   <button onClick={() => quitarCat(cat.docId)} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 20, lineHeight: 1, padding: "2px 6px" }}>×</button>
                 </div>
@@ -1252,7 +1365,7 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
             return (
               <div key={grupo.id}>
                 <SeccionLabel>{grupo.nombre}</SeccionLabel>
-                <TablaPosicionesTablas tabla={tabla} />
+                <TablaPosicionesTablas tabla={tabla} colores={coloresDeZona(zona)} />
               </div>
             );
           })}
@@ -1482,7 +1595,7 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
       {cargando ? <Spinner /> : (
         <>
           <SeccionLabel>{sel?.label || "Tabla"}</SeccionLabel>
-          <TablaPosicionesTablas tabla={tabla} />
+          <TablaPosicionesTablas tabla={tabla} colores={coloresDeZona(zona)} />
 
           {/* Sanciones */}
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
@@ -1534,9 +1647,10 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
 }
 
 // ── Tabla de posiciones ────────────────────────────────────────────────────────
-function TablaPosicionesTablas({ tabla }) {
+function TablaPosicionesTablas({ tabla, colores }) {
   const cols = "20px 1fr 36px 28px 24px 24px 24px 32px";
   return (
+    <>
     <Card>
       <div style={{ display: "grid", gridTemplateColumns: cols, padding: "8px 12px", background: "#dcfce7", gap: 2 }}>
         {["#", "Club", "Pts", "PJ", "G", "E", "P", "DG"].map(h => (
@@ -1548,7 +1662,7 @@ function TablaPosicionesTablas({ tabla }) {
         : tabla.map((r, i) => {
             const dg = r.gf - r.gc;
             return (
-              <div key={r.docId} style={{ display: "grid", gridTemplateColumns: cols, padding: "9px 12px", borderTop: "1px solid #f0fdf4", gap: 2, alignItems: "center", background: i === 0 ? "#f0fdf4" : "#fff" }}>
+              <div key={r.docId} style={{ display: "grid", gridTemplateColumns: cols, padding: "9px 12px", borderTop: "1px solid #f0fdf4", gap: 2, alignItems: "center", background: colorDeFila(i, colores)?.fondo || "#fff", boxShadow: colorDeFila(i, colores) ? `inset 4px 0 0 ${colorDeFila(i, colores).barra}` : undefined }}>
                 <span style={{ fontSize: 11, color: "#9ca3af" }}>{i + 1}</span>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                   <LogoClub club={r} size={20} />
@@ -1567,6 +1681,17 @@ function TablaPosicionesTablas({ tabla }) {
           })
       }
     </Card>
+    {leyendaColores(colores).length > 0 && (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", padding: "6px 4px 0" }}>
+        {leyendaColores(colores).map(it => (
+          <span key={it.texto} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: "#4b5563" }}>
+            <span style={{ width: 12, height: 12, borderRadius: 3, background: it.fondo, boxShadow: `inset 3px 0 0 ${it.barra}`, border: "1px solid #e5e7eb" }} />
+            {it.texto}
+          </span>
+        ))}
+      </div>
+    )}
+    </>
   );
 }
 

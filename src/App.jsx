@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, createContext, useContext } from "react";
 import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
 import { leerPartidosCategoria } from "./partidosResumen";
-import { aplicarCabecera } from "./ligaActual";import { calcularTabla } from "./utils/tablaPosiciones";
+import { aplicarCabecera } from "./ligaActual";import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores } from "./utils/tablaPosiciones";
 
 
 // Liga que muestra la app: la fija main.jsx antes de mostrarla, según el dominio (ver ligaActual.js)
@@ -58,8 +58,24 @@ function FilaHeader({ cols, children }) {
   return <div style={{ display: "grid", gridTemplateColumns: cols, padding: "9px 14px", background: "#dcfce7", gap: 2 }}>{children}</div>;
 }
 
-function FilaData({ cols, bg, onClick, children }) {
-  return <div onClick={onClick} style={{ display: "grid", gridTemplateColumns: cols, padding: "10px 14px", borderTop: "1px solid #f0fdf4", alignItems: "center", gap: 2, background: bg || "#fff", cursor: onClick ? "pointer" : "default" }}>{children}</div>;
+function FilaData({ cols, bg, barra, onClick, children }) {
+  return <div onClick={onClick} style={{ display: "grid", gridTemplateColumns: cols, padding: "10px 14px", borderTop: "1px solid #f0fdf4", alignItems: "center", gap: 2, background: bg || "#fff", boxShadow: barra ? `inset 4px 0 0 ${barra}` : undefined, cursor: onClick ? "pointer" : "default" }}>{children}</div>;
+}
+
+// Leyenda de colores debajo de la tabla de posiciones
+function LeyendaColores({ colores }) {
+  const items = leyendaColores(colores);
+  if (!items.length) return null;
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", padding: "8px 4px 0" }}>
+      {items.map(it => (
+        <span key={it.texto} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: "#4b5563" }}>
+          <span style={{ width: 12, height: 12, borderRadius: 3, background: it.fondo, boxShadow: `inset 3px 0 0 ${it.barra}`, border: "1px solid #e5e7eb" }} />
+          {it.texto}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function Th({ children, center }) {
@@ -352,7 +368,7 @@ function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack }) {
 }
 
 // ── Tabs de contenido ─────────────────────────────────────────────────────────
-function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, onVerEquipo, esResumen }) {
+function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores, onVerEquipo, esResumen }) {
   const tabla = useMemo(() => calcularTabla({ clubes, partidos, sanciones, pV, pE, criterios }), [clubes, partidos, sanciones, pV, pE, criterios]);
   const cols  = "20px 1fr 36px 28px 24px 24px 24px 32px";
 
@@ -379,7 +395,7 @@ function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, onVerEq
           {["Pts", "PJ", "G", "E", "P", "DG"].map(h => <Th key={h} center>{h}</Th>)}
         </FilaHeader>
         {tabla.map((club, i) => (
-          <FilaData key={club.docId} cols={cols} bg={i === 0 ? "#f0fdf4" : "#fff"} onClick={onVerEquipo ? () => onVerEquipo(club) : undefined}>
+          <FilaData key={club.docId} cols={cols} bg={colorDeFila(i, colores)?.fondo} barra={colorDeFila(i, colores)?.barra} onClick={onVerEquipo ? () => onVerEquipo(club) : undefined}>
             <Td color="#9ca3af">{i + 1}</Td>
             <div style={{ display: "flex", alignItems: "center", gap: 7, overflow: "hidden", minWidth: 0 }}>
               <Escudo club={club} size={22} />
@@ -399,6 +415,7 @@ function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, onVerEq
           </FilaData>
         ))}
       </Card>
+      <LeyendaColores colores={colores} />
       {ultimaFecha && !esResumen && (
         <div style={{ marginTop: 12 }}>
           <Card>
@@ -427,6 +444,7 @@ function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, onVerEq
                         : <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", background: "#f0fdf4", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>{p.golesLocal} - {p.golesVisitante}</span>
                       : <span style={{ fontSize: 11, fontWeight: 600, color: "#6b7280", background: "#f3f4f6", padding: "3px 10px", borderRadius: 8 }}>Pendiente</span>
                     }
+                    {p.jugado && p.wo && <div style={{ fontSize: 9, fontWeight: 700, color: "#b45309", marginTop: 2 }}>W.O.</div>}
                   </div>
                   <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", minWidth: 0 }}>
                     <Escudo club={visitante} size={20} />
@@ -459,6 +477,7 @@ function PartidoLineal({ partido, clubes, onClick }) {
             : <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", background: "#f0fdf4", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>{partido.golesLocal} - {partido.golesVisitante}</span>
           : <span style={{ fontSize: 12, color: "#6b7280", background: "#f9fafb", padding: "3px 10px", borderRadius: 8 }}>vs</span>
         }
+        {partido.jugado && partido.wo && <div style={{ fontSize: 9, fontWeight: 700, color: "#b45309", marginTop: 2 }}>W.O.</div>}
         <span style={{ fontSize: 10, fontWeight: 600, color: partido.jugado ? "#166534" : "#6b7280", background: partido.jugado ? "#dcfce7" : "#f3f4f6", padding: "1px 7px", borderRadius: 20 }}>
           {partido.jugado ? "Jugado" : (partido.fecha || "Pendiente")}
         </span>
@@ -771,6 +790,11 @@ function VistaPartido({ partido, clubes, onBack }) {
                   : <span style={{ fontSize: 32, fontWeight: 700, color: "#111827", letterSpacing: 2 }}>{partido.golesLocal} - {partido.golesVisitante}</span>
                 : <span style={{ fontSize: 18, color: "#6b7280" }}>vs</span>
               }
+              {partido.jugado && partido.wo && (
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#b45309", marginTop: 4 }}>
+                  W.O.: no se presentó {partido.wo === "local" ? (local?.nombre || partido.localNombre || "el local") : (visitante?.nombre || partido.visitanteNombre || "el visitante")}
+                </div>
+              )}
               <Badge color={partido.jugado ? "#166534" : "#6b7280"} bg={partido.jugado ? "#dcfce7" : "#f3f4f6"}>
                 {partido.jugado ? "Jugado" : "Pendiente"}
               </Badge>
@@ -1227,7 +1251,7 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias }) {
         return (
           <div key={grupo.id}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 8 }}>{grupo.nombre}</div>
-            <TabPosiciones clubes={grupoClubs} partidos={grupoPartidos} sanciones={sanciones} pV={pVActivo} pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} esResumen={selId === "__general__"} />
+            <TabPosiciones clubes={grupoClubs} partidos={grupoPartidos} sanciones={sanciones} pV={pVActivo} pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} colores={coloresDeZona(zona)} esResumen={selId === "__general__"} />
           </div>
         );
       })}
@@ -1249,8 +1273,9 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
   const esCopaClub = zona.tipo === "copa_club";
   const esElimClub = zona.tipo === "elim_club";
   const [clubes,             setClubes]             = useState([]);
-  const [categorias,         setCategorias]         = useState([]);   // visibles, para Tablas/Posiciones
+  const [categorias,         setCategorias]         = useState([]);   // con tabla visible, para Tablas/Posiciones
   const [categoriasFixture,  setCategoriasFixture]  = useState([]);   // todas las participantes, para Fixture
+  // "Tabla oculta" (categoriasVisibilidad = false) esconde solo la tabla: el fixture y los resultados se ven igual
   const [catSel,             setCatSel]             = useState(null);
   const [partidos,   setPartidos]   = useState([]);
   const [sanciones,  setSanciones]  = useState([]);
@@ -1286,12 +1311,15 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
       const catsZona = catPart?.length ? allCats.filter(c => catPart.includes(c.docId)) : allCats;
       const catsConVis = sortCategorias(catsZona.map(c => ({ ...c, visible: catVis[c.docId] ?? (c.visible ?? true) })));
       const catsData   = catsConVis.filter(c => c.visible);
-      setCategoriasFixture(catsConVis); // todas las participantes (para Fixture copa_club)
-      setCategorias(catsData);          // solo visibles (para Tablas/Posiciones)
+      setCategoriasFixture(catsConVis); // todas las participantes (para el fixture)
+      setCategorias(catsData);          // solo con tabla visible (para Tablas/Posiciones)
 
       if (!esCopaClub && !esElimClub) {
-        if (catsData.length > 0) {
-          setCatSel(catsData[0].docId);
+        // En liga y copa de equipos se elige entre todas las categorías (las de tabla oculta muestran solo resultados)
+        const elegibles = esElim ? catsData : catsConVis;
+        if (elegibles.length > 0) {
+          setCatSel(elegibles[0].docId);
+          if (!elegibles[0].visible && !esCopa) setTab("Fixture");
         } else if (zona.tablaGeneralActiva && zona.tablaGeneralVisible) {
           setCatSel("__general__");
         } else if (zona.tablaAcumuladaActiva && zona.tablaAcumuladaVisible) {
@@ -1347,8 +1375,9 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
 
   const mostrarGeneral   = zona.tablaGeneralActiva   && zona.tablaGeneralVisible;
   const mostrarAcumulada = zona.tablaAcumuladaActiva && zona.tablaAcumuladaVisible;
+  const catsSelector = esElim ? categorias : categoriasFixture;
   const opciones = [
-    ...sortCategorias(categorias).map(c => ({ id: c.docId, label: c.nombre })),
+    ...sortCategorias(catsSelector).map(c => ({ id: c.docId, label: c.nombre })),
     ...(mostrarGeneral   ? [{ id: "__general__",  label: "Tabla General"   }] : []),
     ...(mostrarAcumulada ? [{ id: "__acumulada__", label: "Tabla Acumulada" }] : []),
   ];
@@ -1356,7 +1385,9 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
   const tabsBase     = esElimClub ? TABS_ELIM_CLUB
     : esCopaClub ? TABS_COPA_CLUB.filter(t => t !== "Play Off" || zona.playoffPublicado)
     : esElim ? TABS_ELIM : esCopa ? TABS_COPA : TABS_LIGA;
-  const tabsVisibles = (!esCopaClub && !esElimClub && esResumen) ? ["Posiciones"] : tabsBase;
+  const sinTabla     = !esCopaClub && !esElimClub && !esResumen && categoriasFixture.some(c => c.docId === catSel && !c.visible);
+  const tabsVisibles = (!esCopaClub && !esElimClub && esResumen) ? ["Posiciones"]
+    : sinTabla ? tabsBase.filter(t => t !== "Posiciones") : tabsBase;
   const pV = catSel === "__general__" ? (zona.tablaGeneralPuntosVictoria ?? 3) : (zona.puntosPorVictoria ?? 3);
 
   if (partidoSel) return <VistaPartido partido={partidoSel} clubes={clubes} onBack={() => setPartidoSel(null)} />;
@@ -1396,7 +1427,12 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
             <div style={{ paddingBottom: 8 }}>
               <select
                 value={catSel || ""}
-                onChange={e => { setCatSel(e.target.value); setTab("Posiciones"); }}
+                onChange={e => {
+                  const id = e.target.value;
+                  const oculta = categoriasFixture.some(c => c.docId === id && !c.visible);
+                  setCatSel(id);
+                  setTab(oculta ? "Fixture" : "Posiciones");
+                }}
                 style={{
                   width: "100%", background: "rgba(255,255,255,0.12)", color: "#fff",
                   border: "1.5px solid rgba(255,255,255,0.25)", borderRadius: 10,
@@ -1457,7 +1493,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
             {tab === "Posiciones" && (
               <TabPosiciones
                 clubes={clubes} partidos={partidos} sanciones={sanciones} pV={pV}
-                pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate}
+                pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} colores={coloresDeZona(zona)}
                 onVerEquipo={catSel !== "__general__" ? setClubSel : undefined}
                 esResumen={esResumen}
               />
@@ -1740,6 +1776,7 @@ function DetallePartidoClubModal({ partido, pierna, clubLocal, clubVisitante, on
                   : <div style={{ fontSize: 28, fontWeight: 800, color: "#111827", letterSpacing: 2 }}>{gL} - {gV}</div>
                 }
                 {pen && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>({pL}-{pV} pen)</div>}
+                {partido.jugado && partido.wo && <div style={{ fontSize: 9, fontWeight: 700, color: "#b45309", marginTop: 2 }}>W.O.</div>}
               </div>
               <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: "#374151", textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nomVis}</span>
             </div>

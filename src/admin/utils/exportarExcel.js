@@ -17,7 +17,7 @@ export async function exportarFixtureExcel({ zonaRef, zona, categorias, clubes, 
   function resultadoStr(p) {
     if (!p.jugado || p.golesLocal == null || p.golesVisitante == null) return "—";
     if (p.perdidoAmbos) return "PP - PP";
-    return `${p.golesLocal} - ${p.golesVisitante}`;
+    return `${p.golesLocal} - ${p.golesVisitante}${p.wo ? " (W.O.)" : ""}`;
   }
 
   const COLS = [{ wch: 26 }, { wch: 26 }, { wch: 14 }];

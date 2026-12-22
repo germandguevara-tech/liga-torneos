@@ -55,6 +55,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     woDescuento:                zona.woDescuento                ?? REGLAS_WO_POR_DEFECTO.woDescuento,
     amarillasParaSuspension:    zona.amarillasParaSuspension    ?? 3,
     advertenciaFaltanAmarillas: zona.advertenciaFaltanAmarillas ?? 1,
+    usaTarjetaAzul:             zona.usaTarjetaAzul             ?? false,
   });
   const [guardandoConfig, setGuardandoConfig] = useState(false);
 
@@ -100,7 +101,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   };
   const [firmaGuardada, setFirmaGuardada] = useState(null);
   // Reglas de W.O. ya guardadas (las usa la carga de resultados del fixture)
-  const [woGuardado, setWoGuardado] = useState({ woGoles: config.woGoles, woDescuento: config.woDescuento });
+  const [woGuardado, setWoGuardado] = useState({ woGoles: config.woGoles, woDescuento: config.woDescuento, usaTarjetaAzul: config.usaTarjetaAzul });
   const firmaActual = firmaReglas();
   useEffect(() => { if (firmaGuardada === null) setFirmaGuardada(firmaActual); }, [firmaGuardada, firmaActual]);
   const hayCambios = firmaGuardada !== null && firmaActual !== firmaGuardada;
@@ -172,7 +173,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     try {
       await updateDoc(zonaRef, { ...reglas, ...general, ...acumulada });
       setFirmaGuardada(firmaReglas());
-      setWoGuardado({ woGoles: reglas.woGoles, woDescuento: reglas.woDescuento });
+      setWoGuardado({ woGoles: reglas.woGoles, woDescuento: reglas.woDescuento, usaTarjetaAzul: reglas.usaTarjetaAzul });
     } catch (e) {
       window.alert("No se pudo guardar: " + e.message);
     }
@@ -555,6 +556,19 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
               </Card>
             </>
           )}
+
+          <SeccionLabel>Tarjeta azul</SeccionLabel>
+          <Card>
+            <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
+              <Switch value={config.usaTarjetaAzul} onChange={v => setConfig(c => ({ ...c, usaTarjetaAzul: v }))} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13, color: config.usaTarjetaAzul ? "#111827" : "#9ca3af" }}>🟦 Se usa tarjeta azul</div>
+                <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2, lineHeight: 1.4 }}>
+                  Expulsa al jugador de ese partido, sin fecha de suspensión. En el Fair Play vale 2 puntos (amarilla 1, roja 3).
+                </div>
+              </div>
+            </div>
+          </Card>
 
           <SeccionLabel>Desempate</SeccionLabel>
           <Card>

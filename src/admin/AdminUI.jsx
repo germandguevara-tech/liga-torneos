@@ -29,10 +29,11 @@ export function Card({ children, onClick, style = {} }) {
   );
 }
 
-export function Modal({ titulo, onClose, children }) {
+// ancho: tope de ancho en píxeles (por defecto 600, como en el celular)
+export function Modal({ titulo, onClose, children, ancho }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 100 }}>
-      <div style={{ background: "#fff", borderRadius: "20px 20px 0 0", width: "100%", maxWidth: 600, maxHeight: "88vh", display: "flex", flexDirection: "column" }}>
+      <div style={{ background: "#fff", borderRadius: "20px 20px 0 0", width: "100%", maxWidth: ancho || 600, maxHeight: "88vh", display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "16px 16px 12px", borderBottom: "1px solid #f0fdf4", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
           <span style={{ fontWeight: 700, fontSize: 15, color: "#111827" }}>{titulo}</span>
           <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", color: "#9ca3af", lineHeight: 1 }}>✕</button>

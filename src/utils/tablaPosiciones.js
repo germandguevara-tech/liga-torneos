@@ -10,7 +10,7 @@
 //   (diferencia de gol y goles a favor), así ninguna tabla vieja cambia sola.
 // - Enfrentamiento directo: entre los que siguen empatados, una mini tabla con los
 //   partidos que jugaron entre ellos (puntos, después diferencia de gol entre ellos).
-// - Fair play: menos tarjetas (amarilla 1, roja 3), como la pestaña Fair Play del sitio.
+// - Fair play: menos tarjetas (amarilla 1, azul 2, roja 3), como la pestaña Fair Play del sitio.
 
 export const CRITERIOS = [
   { id: "diferencia",     label: "Diferencia de gol" },
@@ -65,6 +65,7 @@ export function calcularTabla({ clubes, partidos, sanciones = [], pV = 3, pE = 1
       (par.tarjetas || []).forEach(t => {
         if ((t.equipo === "local") !== esLocal) return;
         if (t.tipo === "amarilla") tarjetas += 1;
+        else if (t.tipo === "azul") tarjetas += 2;
         else if (t.tipo === "roja") tarjetas += 3;
       });
     });

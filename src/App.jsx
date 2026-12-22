@@ -202,6 +202,17 @@ function VistaJugador({ jugador, partidos, clubes, onBack }) {
         .map(() => ({ rival: rival?.nombre || "—", jornada: p.jornada }));
     });
 
+  // Detalle de tarjetas azules (expulsión de ese partido, sin fecha de suspensión)
+  const detalleAzules = partidos
+    .filter(p => p.jugado && Array.isArray(p.tarjetas))
+    .flatMap(p => {
+      const esLocal = jugador.clubId === p.localId;
+      const rival = (clubes || []).find(c => c.docId === (esLocal ? p.visitanteId : p.localId));
+      return (p.tarjetas || [])
+        .filter(t => t.tipo === "azul" && t.nombre === nombreCompleto && (t.equipo === "local" ? p.localId : p.visitanteId) === jugador.clubId)
+        .map(() => ({ rival: rival?.nombre || "—", jornada: p.jornada }));
+    });
+
   const ini = ((jugador.apellido?.[0] || "") + (jugador.nombre?.[0] || "")).toUpperCase();
 
   function SeccionStat({ emoji, titulo, items, accentBg, accentColor, total }) {
@@ -255,10 +266,11 @@ function VistaJugador({ jugador, partidos, clubes, onBack }) {
           ) : null; })()}</div>
         {/* Resumen stats */}
         <Card>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr" }}>
+          <div style={{ display: "grid", gridTemplateColumns: detalleAzules.length ? "1fr 1fr 1fr 1fr" : "1fr 1fr 1fr" }}>
             {[
               { emoji: "⚽", valor: totalGoles,               label: "Goles" },
               { emoji: "🟡", valor: detalleAmarillas.length, label: "Amarillas" },
+              ...(detalleAzules.length ? [{ emoji: "🔵", valor: detalleAzules.length, label: "Azules" }] : []),
               { emoji: "🔴", valor: detalleRojas.length,     label: "Rojas" },
             ].map((s, i) => (
               <div key={i} style={{ padding: "16px 8px", textAlign: "center", borderLeft: i > 0 ? "1px solid #f0fdf4" : "none" }}>
@@ -272,6 +284,7 @@ function VistaJugador({ jugador, partidos, clubes, onBack }) {
         {/* Detalle por sección */}
         <SeccionStat emoji="⚽" titulo="Goles" items={detalleGoles} accentBg="#f0fdf4" accentColor="#166534" total={totalGoles} />
         <SeccionStat emoji="🟡" titulo="Tarjetas amarillas" items={detalleAmarillas} accentBg="#fefce8" accentColor="#854d0e" />
+        <SeccionStat emoji="🔵" titulo="Tarjetas azules" items={detalleAzules} accentBg="#eff6ff" accentColor="#1d4ed8" />
         <SeccionStat emoji="🔴" titulo="Tarjetas rojas" items={detalleRojas} accentBg="#fef2f2" accentColor="#dc2626" />
       </div>
     </div>
@@ -574,31 +587,36 @@ function TabFixture({ partidos, clubes, onVerPartido }) {
   );
 }
 
+const puntosFairPlay = c => c.amarillas + c.azules * 2 + c.rojas * 3;
+
 function TabFairPlay({ partidos, clubes }) {
   const tabla = useMemo(() => {
     const mapa = {};
-    clubes.forEach(c => { mapa[c.docId] = { ...c, amarillas: 0, rojas: 0 }; });
+    clubes.forEach(c => { mapa[c.docId] = { ...c, amarillas: 0, azules: 0, rojas: 0 }; });
     partidos.filter(p => p.jugado && Array.isArray(p.tarjetas)).forEach(p => {
       p.tarjetas.forEach(t => {
         const clubId = t.equipo === "local" ? p.localId : p.visitanteId;
         if (mapa[clubId]) {
           if (t.tipo === "amarilla") mapa[clubId].amarillas++;
+          else if (t.tipo === "azul") mapa[clubId].azules++;
           else if (t.tipo === "roja") mapa[clubId].rojas++;
         }
       });
     });
-    return Object.values(mapa).sort((a, b) => (a.amarillas + a.rojas * 3) - (b.amarillas + b.rojas * 3));
+    return Object.values(mapa).sort((a, b) => puntosFairPlay(a) - puntosFairPlay(b));
   }, [partidos, clubes]);
 
-  const cols = "20px 1fr 44px 44px 44px";
+  // la columna azul aparece solo si en la zona hubo alguna tarjeta azul
+  const conAzul = tabla.some(c => c.azules > 0);
+  const cols = conAzul ? "20px 1fr 40px 40px 40px 44px" : "20px 1fr 44px 44px 44px";
   return (
     <Card>
       <FilaHeader cols={cols}>
         <Th>#</Th><Th>Club</Th>
-        {["🟡", "🔴", "Pts"].map(h => <Th key={h} center>{h}</Th>)}
+        {(conAzul ? ["🟡", "🔵", "🔴", "Pts"] : ["🟡", "🔴", "Pts"]).map(h => <Th key={h} center>{h}</Th>)}
       </FilaHeader>
       {tabla.map((club, i) => {
-        const pts = club.amarillas + club.rojas * 3;
+        const pts = puntosFairPlay(club);
         return (
           <FilaData key={club.docId} cols={cols} bg={i === 0 ? "#f0fdf4" : "#fff"}>
             <Td color="#9ca3af">{i + 1}</Td>
@@ -607,13 +625,14 @@ function TabFairPlay({ partidos, clubes }) {
               <span style={{ fontWeight: 600, fontSize: 12, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{club.nombre}</span>
             </div>
             <Td center bold color="#d97706">{club.amarillas}</Td>
+            {conAzul && <Td center bold color="#1d4ed8">{club.azules}</Td>}
             <Td center bold color="#dc2626">{club.rojas}</Td>
             <Td center bold color={pts === 0 ? "#15803d" : "#111827"}>{pts}</Td>
           </FilaData>
         );
       })}
       <div style={{ padding: "7px 14px", fontSize: 11, color: "#6b7280", background: "#f0fdf4" }}>
-        Menor puntaje = mejor fair play · Roja vale 3 pts
+        Menor puntaje = mejor fair play · Amarilla 1 pt{conAzul ? " · Azul 2 pts" : ""} · Roja 3 pts
       </div>
     </Card>
   );
@@ -624,6 +643,7 @@ function TabGoleadores({ partidos, clubes, onVerJugador }) {
     const mapa = {};
     partidos.filter(p => p.jugado && Array.isArray(p.goles)).forEach(p => {
       p.goles.forEach(g => {
+        if (g.enContra) return;   // el gol en contra no es de un jugador
         const clubId = g.equipo === "local" ? p.localId : p.visitanteId;
         const key = `${g.nombre}||${clubId}`;
         if (!mapa[key]) mapa[key] = { nombre: g.nombre, clubId, cantidad: 0 };
@@ -781,7 +801,7 @@ function VistaPartido({ partido, clubes, onBack }) {
     if (tarjetas.length === 0) return <div style={{ fontSize: 12, color: "#d1d5db" }}>—</div>;
     return tarjetas.map((t, i) => (
       <div key={i} style={{ fontSize: 13, padding: "2px 0", color: "#111827" }}>
-        {t.tipo === "amarilla" ? "🟡" : "🔴"} {t.nombre}
+        {t.tipo === "amarilla" ? "🟡" : t.tipo === "azul" ? "🔵" : "🔴"} {t.nombre}
       </div>
     ));
   }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { collection, getDocs, getDoc, addDoc, deleteDoc, doc, updateDoc, setDoc, writeBatch, query, where, limit } from "firebase/firestore";
+import { collection, getDocs, getDoc, addDoc, deleteDoc, doc, updateDoc, setDoc, query, where, limit } from "firebase/firestore";
 import { db } from "../../firebase";
 import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import FixtureAdmin    from "./FixtureAdmin";
@@ -9,6 +9,7 @@ import BracketAdmin   from "./BracketAdmin";
 import ReconstruirResumen from "../ReconstruirResumen";
 import { calcularTabla, criteriosDeZona, CRITERIOS, coloresDeZona, colorDeFila, leyendaColores, TONOS } from "../../utils/tablaPosiciones";
 import { ReglasZonaContext, REGLAS_WO_POR_DEFECTO } from "../reglasZona";
+import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { exportarTablasExcel, exportarFechaExcel } from "../utils/exportarExcel";
 
 export default function ZonaAdmin(props) {
@@ -179,18 +180,10 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   }
 
   async function resetearFixture() {
-    // Borra todos los partidos de todas las categorías y despublica el fixture
-    const catsSnap = await getDocs(collection(zonaRef, "categorias"));
-    for (const catDoc of catsSnap.docs) {
-      const snap = await getDocs(collection(catDoc.ref, "partidos"));
-      for (let i = 0; i < snap.docs.length; i += 400) {
-        const batch = writeBatch(db);
-        snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-        await batch.commit();
-      }
-    }
-    await updateDoc(zonaRef, { publicado: false, fixtureBase: [] });
+    // Borra todos los partidos (desde el servidor, queda en el Registro) y despublica el fixture
+    await borrarFixture(zonaRef);
     setZonaPublicada(false);
+    setGruposFixtureConf({});
   }
 
   async function guardarParticipantes() {
@@ -332,7 +325,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
             gruposFixtureConf={gruposFixtureConf} setGruposFixtureConf={setGruposFixtureConf}
             publicado={zonaPublicada}
             onPublicado={() => setZonaPublicada(true)}
-            onEditarFixture={() => setZonaPublicada(false)}
+            onEditarFixture={() => { setZonaPublicada(false); setGruposFixtureConf({}); }}
           />
         )}
         {tabVisible === "fixture" && config.tipo !== "copa_club" && tieneFixture && (
@@ -341,7 +334,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
             clubes={clubesZona} categorias={categoriasZona}
             publicado={zonaPublicada}
             onPublicado={() => setZonaPublicada(true)}
-            onEditarFixture={() => setZonaPublicada(false)}
+            onEditarFixture={() => { setZonaPublicada(false); setGruposFixtureConf({}); }}
           />
         )}
         {tabVisible === "tablas" && tieneTablas && (
@@ -886,6 +879,8 @@ function TabParticipantes({ clubes, categorias, cargando, participantesIds, setP
     try {
       await onGuardar();
       await onResetFixture();
+    } catch (e) {
+      window.alert(errorBorrado(e));
     } finally {
       setReseteando(false);
     }

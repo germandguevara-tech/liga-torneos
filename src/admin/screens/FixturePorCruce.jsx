@@ -76,11 +76,14 @@ async function escribir(cambios) {
 
 // ── Filas de botones ────────────────────────────────────────────────────────────────
 
-export function FilaBotones({ etiqueta, children }) {
+// envolver: en la compu los botones pasan a otra línea si no entran (en el celular se desplazan)
+// fijo: botones que quedan quietos a la izquierda (las ruedas) y no se desplazan con el resto
+export function FilaBotones({ etiqueta, children, envolver, fijo }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-      <span style={{ width: 66, flexShrink: 0, fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.4 }}>{etiqueta}</span>
-      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, minWidth: 0, flex: 1 }}>{children}</div>
+    <div style={{ display: "flex", alignItems: envolver ? "flex-start" : "center", gap: 8, minWidth: 0 }}>
+      <span style={{ width: 66, flexShrink: 0, fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.4, paddingTop: envolver ? 6 : 0 }}>{etiqueta}</span>
+      {fijo && <div style={{ display: "flex", gap: 4, flexShrink: 0, alignItems: "center", paddingRight: 8, borderRight: "1px solid #e5e7eb" }}>{fijo}</div>}
+      <div style={{ display: "flex", gap: 5, alignItems: "center", minWidth: 0, flex: 1, ...(envolver ? { flexWrap: "wrap" } : { overflowX: "auto", paddingBottom: 2 }) }}>{children}</div>
     </div>
   );
 }
@@ -88,7 +91,7 @@ export function FilaBotones({ etiqueta, children }) {
 export function Chip({ activo, onClick, children, title }) {
   return (
     <button onClick={onClick} title={title}
-      style={{ flexShrink: 0, whiteSpace: "nowrap", border: activo ? "1px solid #1a3a2a" : "1px solid #d1fae5", borderRadius: 20, padding: "6px 13px", cursor: "pointer", fontSize: 12, fontWeight: 700,
+      style={{ flexShrink: 0, whiteSpace: "nowrap", border: activo ? "1px solid #1a3a2a" : "1px solid #d1fae5", borderRadius: 20, padding: "4px 10px", cursor: "pointer", fontSize: 11, fontWeight: 700,
         background: activo ? "#1a3a2a" : "#fff", color: activo ? "#4ade80" : "#374151" }}>
       {children}
     </button>
@@ -182,6 +185,14 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
   const jornadasRueda = hayRuedas ? (ruedaSel === 1 ? jornadas.slice(0, mitad) : jornadas.slice(mitad)) : jornadas;
 
   const delaCat = ps => catSel === "todas" ? ps : ps.filter(p => p.catId === catSel);
+  // "Fecha 9 — 14/03 (4/4)" para el selector del celular
+  function textoFecha(j) {
+    const ps = delaCat(resumen || []).filter(p => p.jornada === j && !p.esLibre);
+    const dia = (resumen || []).find(p => p.jornada === j && p.fecha)?.fecha;
+    return `Fecha ${j}${dia ? " — " + fechaLeg(dia).slice(0, 5) : ""} (${ps.filter(p => p.jugado).length}/${ps.length})`;
+  }
+  const selCel = { flex: 1, minWidth: 0, border: "1px solid #d1fae5", borderRadius: 8, padding: "7px 8px", fontSize: 14, fontWeight: 700, width: "100%", color: "#1a3a2a", background: "#fff" };
+  const flecha = { flexShrink: 0, width: 34, height: 34, border: "1px solid #d1fae5", borderRadius: 8, background: "#fff", fontSize: 18, fontWeight: 800, color: "#1a3a2a", cursor: "pointer", padding: 0 };
 
   function elegirRueda(r) {
     if (r === ruedaSel || !puedeSalir()) return;
@@ -234,21 +245,18 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
 
   return (
     <>
-      {/* Las tres filas */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, padding: "10px 12px" }}>
+      {/* Filas de botones (compu) o selectores (celular) */}
+      {ancho ? <div style={{ display: "flex", flexDirection: "column", gap: 6, background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, padding: "8px 12px" }}>
         {categorias.length > 1 && (
-          <FilaBotones etiqueta="Categoría">
+          <FilaBotones etiqueta="Categoría" envolver={ancho}>
             <Chip activo={catSel === "todas"} onClick={() => elegirCat("todas")} title="Todas las categorías, por cruce de clubes">Todas</Chip>
             {categorias.map(c => <Chip key={c.docId} activo={catSel === c.docId} onClick={() => elegirCat(c.docId)}>{c.nombre}</Chip>)}
           </FilaBotones>
         )}
-        {hayRuedas && (
-          <FilaBotones etiqueta="Rueda">
-            <Chip activo={ruedaSel === 1} onClick={() => elegirRueda(1)}>1ª rueda</Chip>
-            <Chip activo={ruedaSel === 2} onClick={() => elegirRueda(2)}>2ª rueda</Chip>
-          </FilaBotones>
-        )}
-        <FilaBotones etiqueta="Fecha">
+        <FilaBotones etiqueta="Fecha" envolver={ancho} fijo={hayRuedas && <>
+            <Chip activo={ruedaSel === 1} onClick={() => elegirRueda(1)} title="1ª rueda (ida)">1ª rueda</Chip>
+            <Chip activo={ruedaSel === 2} onClick={() => elegirRueda(2)} title="2ª rueda (vuelta)">2ª rueda</Chip>
+          </>}>
           {jornadasRueda.map(j => {
             const ps = delaCat(resumen).filter(p => p.jornada === j);
             const tono = TONO_FECHA[estadoFecha(ps)];
@@ -256,21 +264,43 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
             const sel = j === jornadaSel;
             return (
               <button key={j} onClick={() => elegirFecha(j)} title={`Fecha ${j}${dia ? " — " + fechaLeg(dia) : ""}`}
-                style={{ ...tono, flexShrink: 0, width: 34, height: 34, borderRadius: "50%", cursor: "pointer", fontSize: 13, fontWeight: 800,
-                  outline: sel ? "2px solid #1a3a2a" : "none", outlineOffset: 2, margin: 2 }}>
+                style={{ ...tono, flexShrink: 0, width: 28, height: 28, padding: 0, borderRadius: "50%", cursor: "pointer", fontSize: 12, fontWeight: 800,
+                  outline: sel ? "2px solid #1a3a2a" : "none", outlineOffset: 1, margin: 2 }}>
                 {j}
               </button>
             );
           })}
         </FilaBotones>
-      </div>
+      </div> : (
+        // En el celular: selectores (el teléfono abre la lista completa, grande y fácil de elegir)
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, padding: "8px 12px" }}>
+          {categorias.length > 1 && (
+            <select value={catSel} onChange={e => elegirCat(e.target.value)} style={selCel} aria-label="Categoría">
+              <option value="todas">Todas las categorías</option>
+              {categorias.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
+            </select>
+          )}
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <button style={flecha} disabled={jornadas.indexOf(jornadaSel) <= 0}
+              onClick={() => elegirFecha(jornadas[jornadas.indexOf(jornadaSel) - 1])} aria-label="Fecha anterior">‹</button>
+            <select value={jornadaSel ?? ""} onChange={e => elegirFecha(Number(e.target.value))} style={selCel} aria-label="Fecha">
+              {(hayRuedas ? [[1, jornadas.slice(0, mitad)], [2, jornadas.slice(mitad)]] : [[0, jornadas]]).map(([r, lista]) => {
+                const ops = lista.map(j => <option key={j} value={j}>{textoFecha(j)}</option>);
+                return r ? <optgroup key={r} label={r === 1 ? "1ª rueda" : "2ª rueda"}>{ops}</optgroup> : ops;
+              })}
+            </select>
+            <button style={flecha} disabled={jornadas.indexOf(jornadaSel) >= jornadas.length - 1}
+              onClick={() => elegirFecha(jornadas[jornadas.indexOf(jornadaSel) + 1])} aria-label="Fecha siguiente">›</button>
+          </div>
+        </div>
+      )}
 
       {/* Encabezado de la fecha */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span style={{ fontSize: 14, fontWeight: 800, color: "#1a3a2a" }}>
           Fecha {jornadaSel}{diaFecha ? ` — ${fechaLeg(diaFecha)}` : " — sin día"}
         </span>
-        <span style={{ fontSize: 12, color: "#6b7280" }}>{cargados}/{delaFechaCat.length} cargados</span>
+        <span style={{ fontSize: 12, color: "#6b7280" }}>· {cargados}/{delaFechaCat.length} cargados ·</span>
         {puedeArmar && editDia === null && (
           <button style={btnChico} onClick={() => setEditDia(diaFecha)}>📅 Cambiar día</button>
         )}
@@ -310,10 +340,10 @@ function FechaCategoria({ partidos, catId, clubes, ligaId, zonaRef, onAplicar, a
   if (!lista.length) return <EmptyState emoji="📋" titulo="Sin partidos" descripcion="Esta categoría no tiene partidos en esta fecha" />;
   return (
     <>
-      <div style={ancho ? { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10, alignItems: "start" } : { display: "flex", flexDirection: "column" }}>
+      <div style={{ display: "flex", flexDirection: "column" }}>
         {lista.map(p => p.esLibre
           ? <LibreRow key={p.docId} partido={p} clubes={clubes} />
-          : <PartidoRowInline key={p.docId} partido={p} clubes={clubes}
+          : <PartidoRowInline key={p.docId} partido={p} clubes={clubes} fila={ancho}
               onGuardar={datos => guardar(p, datos)}
               onAbrirGoles={() => setGoles(p.docId)}
               ruta={`${zonaRef.path}/categorias/${catId}/partidos/${p.docId}`} />
@@ -658,5 +688,65 @@ function MenuItem({ children, onClick, deshabilitado, ayuda }) {
       style={{ textAlign: "left", background: "none", border: "none", borderRadius: 6, padding: "7px 9px", cursor: deshabilitado ? "default" : "pointer", fontSize: 12, color: deshabilitado ? "#9ca3af" : "#111827" }}>
       {children}{ayuda ? <span style={{ display: "block", fontSize: 10, color: "#9ca3af" }}>{ayuda}</span> : null}
     </button>
+  );
+}
+
+// ── Armado: completar los días de todas las fechas de una vez ─────────────────────────
+// Suma días a una fecha "aaaa-mm-dd" (en UTC, para que no la corra el huso horario)
+export function sumarDias(iso, dias) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const f = new Date(Date.UTC(y, m - 1, d + dias));
+  return f.toISOString().slice(0, 10);
+}
+
+// "Primera fecha el [día], cada [7] días → Completar": llama a onCompletar(inicio, dias)
+export function CompletarFechas({ onCompletar, hayDias }) {
+  const [inicio, setInicio] = useState("");
+  const [dias, setDias] = useState("7");
+  const n = parseInt(dias);
+  const valido = !!inicio && n >= 1 && n <= 60;
+  function completar() {
+    if (!valido) return;
+    if (hayDias && !window.confirm("Ya hay días cargados en algunas fechas. ¿Reemplazarlos?")) return;
+    onCompletar(inicio, n);
+  }
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, padding: "8px 12px", fontSize: 12, color: "#374151" }}>
+      <span style={{ fontWeight: 700 }}>📅 Completar días:</span>
+      <span>primera fecha el</span>
+      <input type="date" value={inicio} onChange={e => setInicio(e.target.value)}
+        style={{ border: "1px solid #d1fae5", borderRadius: 8, padding: "4px 8px", fontSize: 12 }} />
+      <span>cada</span>
+      <input type="number" min="1" max="60" value={dias} onChange={e => setDias(e.target.value)} aria-label="Días entre fechas"
+        style={{ display: "inline-block", width: 52, border: "1px solid #d1fae5", borderRadius: 8, padding: "4px 6px", fontSize: 12, textAlign: "center" }} />
+      <span>días</span>
+      <button onClick={completar} disabled={!valido}
+        style={{ background: valido ? "#1a3a2a" : "#e5e7eb", color: valido ? "#4ade80" : "#9ca3af", border: "none", borderRadius: 8, padding: "5px 12px", cursor: valido ? "pointer" : "default", fontSize: 12, fontWeight: 700 }}>
+        Completar
+      </button>
+    </div>
+  );
+}
+
+// ── Barra fina de arriba: Excel y Editar fixture ──────────────────────────────────────
+export function BarraFixture({ exportando, onExportar, errorExport, puedeArmar, hayResultados, onEditar }) {
+  const btn = { background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "5px 11px", cursor: "pointer", fontSize: 12, fontWeight: 700, color: "#166534", whiteSpace: "nowrap" };
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ flex: 1, minWidth: 0, fontSize: 11, color: "#9ca3af" }}>
+          {puedeArmar && hayResultados === true ? "🔒 Con resultados: no se puede editar el fixture" : ""}
+        </span>
+        <button onClick={onExportar} disabled={exportando} style={{ ...btn, cursor: exportando ? "not-allowed" : "pointer" }}>
+          {exportando ? "Exportando..." : "📥 Excel"}
+        </button>
+        {puedeArmar && hayResultados === false && (
+          <button onClick={onEditar} style={{ ...btn, color: "#c2410c", border: "1px solid #fed7aa" }}>✏️ Editar fixture</button>
+        )}
+      </div>
+      {errorExport && (
+        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "6px 10px", fontSize: 12, color: "#dc2626" }}>{errorExport}</div>
+      )}
+    </>
   );
 }

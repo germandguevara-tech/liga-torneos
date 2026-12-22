@@ -6,7 +6,8 @@ import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, Seccio
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { HistorialModal } from "../registro";
 import { useReglasZona } from "../reglasZona";
-import FixtureFechas, { hayAlgunResultado } from "./FixturePorCruce";
+import FixtureFechas, { BarraFixture, hayAlgunResultado, CompletarFechas, sumarDias } from "./FixturePorCruce";
+import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { usePuedeAca, CompetenciaActualContext } from "../permisos";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
@@ -255,6 +256,15 @@ function PrePublicacion({ zonaRef, zona, clubes, categorias, onPublicado }) {
                 Fixture — {totalRealesAuto} partidos · {rondasVisibles.length} fecha{rondasVisibles.length !== 1 ? "s" : ""}
                 {fechasBorradas.size > 0 && <span style={{ fontWeight: 400, color: "#dc2626", fontSize: 11 }}> ({fechasBorradas.size} eliminada{fechasBorradas.size !== 1 ? "s" : ""})</span>}
               </SeccionLabel>
+              <CompletarFechas
+                hayDias={rondas.some((_, ji) => !fechasBorradas.has(ji) && fechas[ji])}
+                onCompletar={(ini, dias) => setFechas(prev => {
+                  const a = [...prev];
+                  let k = 0;
+                  rondas.forEach((_, ji) => { if (fechasBorradas.has(ji)) return; a[ji] = sumarDias(ini, k * dias); k++; });
+                  return a;
+                })}
+              />
               {rondas.map((ronda, ji) => {
                 if (fechasBorradas.has(ji)) return null;
                 const jornadaVis    = rondas.slice(0, ji + 1).filter((_, k) => !fechasBorradas.has(k)).length;
@@ -458,18 +468,9 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
   async function confirmarEditarFixture() {
     setEditando(true);
     try {
-      for (const cat of categorias) {
-        const catRef = doc(collection(zonaRef, "categorias"), cat.docId);
-        const snap   = await getDocs(collection(catRef, "partidos"));
-        for (let i = 0; i < snap.docs.length; i += 400) {
-          const batch = writeBatch(db);
-          snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-          await batch.commit();
-        }
-      }
-      await updateDoc(zonaRef, { publicado: false, fixtureBase: [] });
+      await borrarFixture(zonaRef);
       onEditarFixture();
-    } catch (e) { console.error("Error borrando fixture:", e); }
+    } catch (e) { window.alert(errorBorrado(e)); }
     finally { setEditando(false); setModalConfEdit(false); }
   }
 
@@ -486,31 +487,8 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
 
   return (
     <>
-      {/* Exportar fixture */}
-      <button onClick={exportarFixture} disabled={exportando}
-        style={{ background: "#f0fdf4", color: "#166534", border: "1.5px solid #4ade80", borderRadius: 12, padding: "11px 16px", cursor: exportando ? "not-allowed" : "pointer", fontSize: 13, fontWeight: 700, width: "100%", marginBottom: 4 }}>
-        {exportando ? "Exportando..." : "📥 Exportar fixture a Excel"}
-      </button>
-      {errorExport && (
-        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "#dc2626", marginBottom: 4 }}>
-          {errorExport}
-        </div>
-      )}
-
-      {/* Editar fixture */}
-      {puedeArmar && hayResultados === false && (
-        <button
-          onClick={() => setModalConfEdit(true)}
-          style={{ background: "#fff7ed", color: "#c2410c", border: "1.5px solid #fed7aa", borderRadius: 12, padding: "11px 16px", cursor: "pointer", fontSize: 13, fontWeight: 700, width: "100%", marginBottom: 4 }}
-        >
-          ✏️ Editar fixture
-        </button>
-      )}
-      {puedeArmar && hayResultados === true && (
-        <div style={{ background: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#991b1b", fontWeight: 600, marginBottom: 4 }}>
-          ⚠️ No se puede editar el fixture porque ya hay resultados cargados.
-        </div>
-      )}
+      <BarraFixture exportando={exportando} onExportar={exportarFixture} errorExport={errorExport}
+        puedeArmar={puedeArmar} hayResultados={hayResultados} onEditar={() => setModalConfEdit(true)} />
 
       <FixtureFechas zonaRef={zonaRef} categorias={categorias} clubes={clubes} ligaId={ligaId} idaYVuelta={!!zona.idaYVuelta} />
 
@@ -562,7 +540,8 @@ export function BotonAleatorio({ onClick }) {
 
 
 // ── Fila partido inline ───────────────────────────────────────────────────────
-export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, ruta }) {
+// fila: en la compu, todo el partido en una sola línea (si no, la tarjeta del celular)
+export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, ruta, fila }) {
   const puedeAca = usePuedeAca();
   const [verHistorial, setVerHistorial] = useState(false);
   const puedeResultado = puedeAca("resultados");
@@ -622,6 +601,91 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
     } finally { setGuardando(false); }
   }
 
+  // Un solo menú en lugar de las casillas: normal, perdido para ambos o W.O. de uno
+  const modo = perdidoAmbos ? "ambos" : wo ? "wo-" + wo : "";
+  function elegirModo(v) {
+    setError("");
+    if (v === "ambos") { setPerdidoAmbos(true); setWo(""); }
+    else if (v.startsWith("wo-")) marcarWo(v.slice(3));
+    else { setPerdidoAmbos(false); setWo(""); }
+  }
+  const nomL = lClub?.nombre || partido.localNombre || "el local";
+  const nomV = vClub?.nombre || partido.visitanteNombre || "el visitante";
+  const menuModo = (
+    <select value={modo} disabled={!puedeResultado} onChange={e => elegirModo(e.target.value)} title="Perdido para ambos o W.O."
+      style={{ width: fila ? "100%" : "auto", maxWidth: "100%", border: "1px solid " + (modo ? "#fcd34d" : "#e5e7eb"), borderRadius: 6, padding: "4px 6px", fontSize: 11, color: modo ? "#b45309" : "#6b7280", background: "#fff" }}>
+      <option value="">Resultado normal</option>
+      <option value="ambos">Perdido para ambos</option>
+      <option value="wo-local">W.O.: no vino {nomL}</option>
+      <option value="wo-visitante">W.O.: no vino {nomV}</option>
+    </select>
+  );
+  const inpGol = { display: "inline-block", width: 40, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px", fontSize: 14, fontWeight: 700, color: "#111827", background: (!puedeResultado || wo) ? "#f9fafb" : "#fff", outline: "none" };
+  const marcador = jugado ? (
+    <div style={{ display: "flex", alignItems: "center", gap: 4, justifyContent: "center" }}>
+      <input type="number" min="0" value={gl} disabled={!puedeResultado || !!wo} onChange={e => { setGl(e.target.value); setError(""); }} style={inpGol} aria-label="Goles local" />
+      <span style={{ color: "#9ca3af", fontWeight: 700 }}>—</span>
+      <input type="number" min="0" value={gv} disabled={!puedeResultado || !!wo} onChange={e => { setGv(e.target.value); setError(""); }} style={inpGol} aria-label="Goles visitante" />
+    </div>
+  ) : (
+    <span style={{ display: "block", fontSize: 11, color: partido.postergado || partido.fechaReprogramada ? "#b45309" : "#9ca3af", fontWeight: 600, textAlign: "center" }}>
+      {partido.postergado ? "Postergado" : partido.fechaReprogramada ? `Se juega ${fechaLeg(partido.fechaReprogramada).slice(0, 5)}` : "vs"}
+    </span>
+  );
+  const interruptor = puedeResultado
+    ? <Switch value={jugado} onChange={v => { setJugado(v); if (!v) { setGl(""); setGv(""); setPerdidoAmbos(false); setWo(""); } setError(""); }} />
+    : <span style={{ fontSize: 10, color: "#6b7280" }}>{jugado ? "Jugado" : "Sin jugar"}</span>;
+  const acciones = (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
+      {sinGoles && <span title="Sin goles/tarjetas cargados" style={{ fontSize: 14 }}>⚠️</span>}
+      {partido.jugado && puedePlanilla && (
+        <button onClick={onAbrirGoles}
+          style={{ background: "none", border: "1px solid #dcfce7", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontSize: 11, color: "#374151", fontWeight: 600, whiteSpace: "nowrap" }}>
+          ⚽ Goles / Tarjetas
+        </button>
+      )}
+      {ruta && (
+        <button onClick={() => setVerHistorial(true)} title="Historial de cambios"
+          style={{ background: "none", border: "1px solid #e5e7eb", borderRadius: 8, padding: "3px 7px", cursor: "pointer", fontSize: 12 }}>
+          🕓
+        </button>
+      )}
+      {isDirty && puedeResultado && (
+        <button onClick={guardar} disabled={guardando}
+          style={{ background: guardando ? "#6b7280" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "5px 12px", cursor: guardando ? "not-allowed" : "pointer", fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>
+          {guardando ? "..." : "✓ Guardar"}
+        </button>
+      )}
+    </div>
+  );
+  const historial = verHistorial && (
+    <HistorialModal ruta={ruta} onClose={() => setVerHistorial(false)} titulo={`${nomL} vs ${nomV}`} />
+  );
+
+  if (fila) {
+    const nombre = { fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+    return (
+      <div style={{ background: "#fff", border: "1px solid " + (isDirty ? "#fcd34d" : "#d1fae5"), borderRadius: 10, padding: "7px 12px", marginBottom: 6 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "44px minmax(0, 1fr) 112px minmax(0, 1fr) 200px 250px", alignItems: "center", gap: 10 }}>
+          <div>{interruptor}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end", minWidth: 0 }}>
+            <span style={{ ...nombre, textAlign: "right" }}>{lClub?.nombre || partido.localNombre}</span>
+            <LogoMini club={lClub} size={22} />
+          </div>
+          {marcador}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+            <LogoMini club={vClub} size={22} />
+            <span style={nombre}>{vClub?.nombre || partido.visitanteNombre}</span>
+          </div>
+          <div>{jugado ? menuModo : null}</div>
+          {acciones}
+        </div>
+        {error && <div style={{ fontSize: 11, color: "#dc2626", marginTop: 4, textAlign: "center" }}>{error}</div>}
+        {historial}
+      </div>
+    );
+  }
+
   return (
     <Card style={{ marginBottom: 6 }}>
       <div style={{ padding: "10px 12px 8px" }}>
@@ -654,26 +718,7 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
           </div>
         </div>
         {/* Perdido para ambos / W.O. (no se presentó un equipo) */}
-        {jugado && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 14px", marginTop: 4 }}>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
-              <input type="checkbox" checked={perdidoAmbos} disabled={!puedeResultado} onChange={e => { setPerdidoAmbos(e.target.checked); if (e.target.checked) setWo(""); setError(""); }}
-                style={{ width: 11, height: 11, accentColor: "#dc2626", cursor: "pointer" }} />
-              <span style={{ fontSize: 10, color: perdidoAmbos ? "#dc2626" : "#9ca3af" }}>
-                Perdido para ambos
-              </span>
-            </label>
-            {["local", "visitante"].map(q => (
-              <label key={q} style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
-                <input type="checkbox" checked={wo === q} disabled={!puedeResultado} onChange={e => marcarWo(e.target.checked ? q : "")}
-                  style={{ width: 11, height: 11, accentColor: "#d97706", cursor: "pointer" }} />
-                <span style={{ fontSize: 10, color: wo === q ? "#b45309" : "#9ca3af" }}>
-                  W.O.: no se presentó {q === "local" ? (lClub?.nombre || partido.localNombre || "el local") : (vClub?.nombre || partido.visitanteNombre || "el visitante")}
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
+        {jugado && <div style={{ marginTop: 6 }}>{menuModo}</div>}
         {/* Error */}
         {error && <div style={{ fontSize: 11, color: "#dc2626", marginTop: 4 }}>{error}</div>}
         {/* Controls */}

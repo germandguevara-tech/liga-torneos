@@ -3,7 +3,8 @@ import { collection, doc, getDocs, writeBatch, updateDoc, query, where } from "f
 import { db } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { BotonAleatorio, mezclar } from "./FixtureAdmin";
-import FixtureFechas, { hayAlgunResultado, FilaBotones, Chip } from "./FixturePorCruce";
+import FixtureFechas, { BarraFixture, hayAlgunResultado, FilaBotones, Chip, CompletarFechas, sumarDias } from "./FixturePorCruce";
+import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { usePuedeAca } from "../permisos";
 
@@ -432,6 +433,15 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
                 Fixture — {totalRealesAuto} partido{totalRealesAuto !== 1 ? "s" : ""} · {rondasVisibles.length} fecha{rondasVisibles.length !== 1 ? "s" : ""}
                 {fechasBorradas.size > 0 && <span style={{ fontWeight: 400, color: "#dc2626", fontSize: 11 }}> ({fechasBorradas.size} eliminada{fechasBorradas.size !== 1 ? "s" : ""})</span>}
               </SeccionLabel>
+              <CompletarFechas
+                hayDias={rondas.some((_, ji) => !fechasBorradas.has(ji) && fechas[ji])}
+                onCompletar={(ini, dias) => setFechas(prev => {
+                  const a = [...prev];
+                  let k = 0;
+                  rondas.forEach((_, ji) => { if (fechasBorradas.has(ji)) return; a[ji] = sumarDias(ini, k * dias); k++; });
+                  return a;
+                })}
+              />
               {rondas.map((ronda, ji) => {
                 if (fechasBorradas.has(ji)) return null;
                 const jornadaVis    = rondas.slice(0, ji + 1).filter((_, k) => !fechasBorradas.has(k)).length;
@@ -635,18 +645,9 @@ function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, on
   async function confirmarEditarFixture() {
     setEditando(true);
     try {
-      for (const cat of categorias) {
-        const catRef = doc(collection(zonaRef, "categorias"), cat.docId);
-        const snap   = await getDocs(collection(catRef, "partidos"));
-        for (let i = 0; i < snap.docs.length; i += 400) {
-          const batch = writeBatch(db);
-          snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-          await batch.commit();
-        }
-      }
-      await updateDoc(zonaRef, { publicado: false, gruposFixtureConf: {} });
+      await borrarFixture(zonaRef);
       onEditarFixture();
-    } catch (e) { console.error("Error borrando fixture:", e); }
+    } catch (e) { window.alert(errorBorrado(e)); }
     finally { setEditando(false); setModalConfEdit(false); }
   }
 
@@ -663,28 +664,8 @@ function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, on
 
   return (
     <>
-      {/* Exportar fixture */}
-      <button onClick={exportarFixture} disabled={exportando}
-        style={{ background: "#f0fdf4", color: "#166534", border: "1.5px solid #4ade80", borderRadius: 12, padding: "11px 16px", cursor: exportando ? "not-allowed" : "pointer", fontSize: 13, fontWeight: 700, width: "100%", marginBottom: 4 }}>
-        {exportando ? "Exportando..." : "📥 Exportar fixture a Excel"}
-      </button>
-      {errorExport && (
-        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "#dc2626", marginBottom: 4 }}>
-          {errorExport}
-        </div>
-      )}
-
-      {puedeArmar && hayResultados === false && (
-        <button onClick={() => setModalConfEdit(true)}
-          style={{ background: "#fff7ed", color: "#c2410c", border: "1.5px solid #fed7aa", borderRadius: 12, padding: "11px 16px", cursor: "pointer", fontSize: 13, fontWeight: 700, width: "100%", marginBottom: 4 }}>
-          ✏️ Editar fixture
-        </button>
-      )}
-      {puedeArmar && hayResultados === true && (
-        <div style={{ background: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#991b1b", fontWeight: 600, marginBottom: 4 }}>
-          ⚠️ No se puede editar el fixture porque ya hay resultados cargados.
-        </div>
-      )}
+      <BarraFixture exportando={exportando} onExportar={exportarFixture} errorExport={errorExport}
+        puedeArmar={puedeArmar} hayResultados={hayResultados} onEditar={() => setModalConfEdit(true)} />
 
       {/* Fila de grupos */}
       {grupos.length > 1 && (

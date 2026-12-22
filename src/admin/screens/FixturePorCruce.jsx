@@ -487,7 +487,7 @@ function Resultado({ p, fila, setFila, elegirModo, puedeResultado, clubes, compa
   const deshab = !puedeResultado || f.modo === "ambos" || f.modo.startsWith("wo");
   const lClub = clubes.find(c => c.docId === p.localId);
   const vClub = clubes.find(c => c.docId === p.visitanteId);
-  const inp = { display: "inline-block", width: compacto ? 34 : 38, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px 2px", fontSize: 14, fontWeight: 700, color: "#111827", background: deshab ? "#f9fafb" : "#fff", outline: "none" };
+  const inp = { display: "inline-block", width: compacto ? 36 : 38, textAlign: "center", border: "1px solid #dcfce7", borderRadius: 6, padding: "4px 2px", fontSize: 14, fontWeight: 700, color: "#111827", background: deshab ? "#f9fafb" : "#fff", outline: "none" };
   const menu = puedeResultado && (
     <select value={f.modo} onChange={e => elegirModo(p, e.target.value)} title="Perdido para ambos o W.O."
       style={{ width: compacto ? "100%" : 78, maxWidth: compacto ? 96 : undefined, border: "1px solid #e5e7eb", borderRadius: 6, padding: "2px", fontSize: 10, color: f.modo ? "#b45309" : "#9ca3af", background: "#fff" }}>
@@ -500,13 +500,20 @@ function Resultado({ p, fila, setFila, elegirModo, puedeResultado, clubes, compa
   const numeros = f.modo === "ambos"
     ? <span style={{ fontSize: 11, fontWeight: 700, color: "#dc2626", whiteSpace: "nowrap" }}>Perdido ambos</span>
     : <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-        <input type="number" min="0" value={f.gl} disabled={deshab} onChange={e => setFila(p, { gl: e.target.value })} style={inp} aria-label="Goles local" />
+        <input type="number" min="0" value={f.gl} disabled={deshab} onChange={e => setFila(p, { gl: e.target.value })} style={inp} className="gol-celda" aria-label="Goles local" />
         <span style={{ color: "#9ca3af", fontWeight: 700 }}>-</span>
-        <input type="number" min="0" value={f.gv} disabled={deshab} onChange={e => setFila(p, { gv: e.target.value })} style={inp} aria-label="Goles visitante" />
+        <input type="number" min="0" value={f.gv} disabled={deshab} onChange={e => setFila(p, { gv: e.target.value })} style={inp} className="gol-celda" aria-label="Goles visitante" />
       </span>;
-  return compacto
-    ? <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}>{numeros}{menu}</div>
-    : <>{numeros}{menu}</>;
+  if (compacto) {
+    const woDe = f.modo === "wo-local" ? (lClub?.nombre || p.localNombre) : f.modo === "wo-visitante" ? (vClub?.nombre || p.visitanteNombre) : "";
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+        {numeros}
+        {woDe && <span title={`W.O.: no vino ${woDe}`} style={{ fontSize: 9, fontWeight: 800, color: "#b45309", background: "#fef3c7", borderRadius: 4, padding: "0 5px" }}>W.O.</span>}
+      </div>
+    );
+  }
+  return <>{numeros}{menu}</>;
 }
 
 function BotonGoles({ p, esCambiado, onGoles }) {
@@ -519,7 +526,7 @@ function BotonGoles({ p, esCambiado, onGoles }) {
 
 // En la compu: cruces en filas, categorías en columnas
 function TablaCruces({ cruces, cats, ...props }) {
-  const { clubes, esCambiado, onGoles, onHistorial } = props;
+  const { clubes, esCambiado } = props;
   return (
     <div style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, overflowX: cats.length > 9 ? "auto" : "visible" }}>
       <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", minWidth: 240 + cats.length * 104 }}>
@@ -556,10 +563,9 @@ function TablaCruces({ cruces, cats, ...props }) {
                   if (!p) return <td key={c.docId} style={{ textAlign: "center", color: "#d1d5db" }}>—</td>;
                   return (
                     <td key={c.docId} style={{ padding: "6px 4px", textAlign: "center", verticalAlign: "middle", background: esCambiado(p) ? "#fffbeb" : undefined }}>
-                      <Resultado p={p} compacto {...props} />
-                      <div style={{ display: "flex", justifyContent: "center", gap: 3, marginTop: 3 }}>
-                        <BotonGoles p={p} esCambiado={esCambiado} onGoles={onGoles} />
-                        <button style={{ ...btnChico, padding: "2px 5px", border: "1px solid #e5e7eb" }} title="Historial de cambios" onClick={() => onHistorial(p)}>🕓</button>
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "center", gap: 1 }}>
+                        <Resultado p={p} compacto {...props} />
+                        <MenuCelda p={p} {...props} />
                       </div>
                     </td>
                   );
@@ -621,6 +627,47 @@ function EstadoCruce({ cruce, relleno }) {
     <div style={{ marginTop: relleno ? 0 : 5, padding: relleno ? "6px 12px" : "2px 6px", background: "#fff7ed", borderRadius: relleno ? 0 : 6, fontSize: 11, fontWeight: 600, color: "#b45309" }}>
       {postergado ? "⏸ Postergado — sin día" : `📅 Se juega el ${fechaLeg(reprog)}`}
       {ps.some(p => p.jugado) && <span style={{ fontWeight: 400 }}> (las sin jugar)</span>}
+    </div>
+  );
+}
+
+// ⋮ de cada celda de la planilla: W.O., goles y tarjetas, historial
+function MenuCelda({ p, fila, elegirModo, puedeResultado, clubes, esCambiado, onGoles, onHistorial }) {
+  const puedeAca = usePuedeAca();
+  const [abierto, setAbierto] = useState(false);
+  const f = fila(p);
+  const nomL = clubes.find(c => c.docId === p.localId)?.nombre || p.localNombre || "el local";
+  const nomV = clubes.find(c => c.docId === p.visitanteId)?.nombre || p.visitanteNombre || "el visitante";
+  const verGoles = p.jugado && !esCambiado(p) && (puedeAca("goleadores") || puedeAca("tarjetas"));
+  const total = (p.goles || []).reduce((s, g) => s + (g.cantidad || 1), 0);
+  const faltan = verGoles && !p.perdidoAmbos && !p.wo && total !== (p.golesLocal ?? 0) + (p.golesVisitante ?? 0);
+  const elegir = v => { setAbierto(false); elegirModo(p, v); };
+  const op = (v, txt) => (
+    <MenuItem onClick={() => elegir(v)}><span style={{ display: "inline-block", width: 14, color: "#166534" }}>{f.modo === v ? "✓" : ""}</span>{txt}</MenuItem>
+  );
+  return (
+    <div style={{ position: "relative", flexShrink: 0 }}>
+      <button onClick={() => setAbierto(a => !a)} title={faltan ? "Más opciones (faltan goles o tarjetas)" : "Más opciones"}
+        style={{ position: "relative", background: "none", border: "none", cursor: "pointer", padding: "4px 3px", fontSize: 16, lineHeight: 1, color: "#6b7280", fontWeight: 900 }}>
+        ⋮
+        {faltan && <span style={{ position: "absolute", top: 2, right: 0, width: 7, height: 7, borderRadius: "50%", background: "#f59e0b" }} />}
+      </button>
+      {abierto && (
+        <>
+          <div onClick={() => setAbierto(false)} style={{ position: "fixed", inset: 0, zIndex: 19 }} />
+          <div style={{ position: "absolute", right: 0, top: "110%", zIndex: 20, background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,0.12)", display: "flex", flexDirection: "column", minWidth: 220, textAlign: "left", padding: 6, gap: 2 }}>
+            {puedeResultado && <>
+              {op("", "Resultado normal")}
+              {op("ambos", "Perdido para ambos")}
+              {op("wo-local", `W.O.: no vino ${nomL}`)}
+              {op("wo-visitante", `W.O.: no vino ${nomV}`)}
+              <div style={{ borderTop: "1px solid #f0fdf4", margin: "3px 0" }} />
+            </>}
+            {verGoles && <MenuItem onClick={() => { setAbierto(false); onGoles(p); }}>⚽ Goles y tarjetas{faltan ? " ⚠️" : ""}</MenuItem>}
+            <MenuItem onClick={() => { setAbierto(false); onHistorial(p); }}>🕓 Historial de cambios</MenuItem>
+          </div>
+        </>
+      )}
     </div>
   );
 }

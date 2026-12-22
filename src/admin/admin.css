@@ -19,3 +19,7 @@
 @media (min-width: 900px) {
   .admin-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 }
+
+/* Casilleros de goles de la planilla: sin flechitas, para que entren dos cifras */
+.gol-celda::-webkit-inner-spin-button, .gol-celda::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.gol-celda { -moz-appearance: textfield; }

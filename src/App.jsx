@@ -95,7 +95,7 @@ function Badge({ color, bg, children }) {
 
 // Botón "Compartir": arma la imagen (armar devuelve { canvas, titulo }) y abre el menú
 // de compartir del celular; en la compu la descarga.
-function BotonCompartir({ armar }) {
+function BotonCompartir({ armar, tam = 26 }) {
   const cfg = useContext(CfgCtx);
   const [estado, setEstado] = useState("");
   const clic = async e => {
@@ -105,23 +105,29 @@ function BotonCompartir({ armar }) {
     try {
       const { canvas, titulo } = await armar();
       const r = await compartirCanvas(canvas, { nombreArchivo: nombreArchivo(titulo), titulo });
-      setEstado(r === "descargado" ? "descargada" : "");
-      if (r === "descargado") setTimeout(() => setEstado(""), 2500);
+      setEstado(r === "descargado" ? "listo" : "");
+      if (r === "descargado") setTimeout(() => setEstado(""), 2000);
     } catch {
       setEstado("error");
-      setTimeout(() => setEstado(""), 2500);
+      setTimeout(() => setEstado(""), 2000);
     }
   };
-  const texto = estado === "armando" ? "Armando…" : estado === "descargada" ? "✓ Imagen descargada" : estado === "error" ? "No se pudo" : "Compartir";
+  const ayuda = estado === "armando" ? "Armando la imagen…" : estado === "listo" ? "Imagen descargada" : estado === "error" ? "No se pudo armar la imagen" : "Compartir como imagen";
+  const ic = Math.round(tam * 0.5);
   return (
-    <button onClick={clic} title="Compartir como imagen"
-      style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 13px", borderRadius: 20, border: `1.5px solid ${cfg.color}`,
-        background: "#fff", color: cfg.color, fontSize: 12, fontWeight: 700, cursor: estado === "armando" ? "wait" : "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
-        <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" /><line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
-      </svg>
-      {texto}
+    <button onClick={clic} title={ayuda} aria-label={ayuda}
+      style={{ width: tam, height: tam, padding: 0, borderRadius: "50%", border: "none", flexShrink: 0,
+        background: estado === "error" ? "#fee2e2" : cfg.color, color: estado === "error" ? "#dc2626" : "#fff",
+        display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: estado === "armando" ? "wait" : "pointer",
+        opacity: estado === "armando" ? 0.6 : 1 }}>
+      {estado === "listo" ? <span style={{ fontSize: ic + 2, fontWeight: 800, lineHeight: 1 }}>✓</span>
+        : estado === "error" ? <span style={{ fontSize: ic + 2, fontWeight: 800, lineHeight: 1 }}>!</span>
+        : <svg width={ic} height={ic} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"
+            style={estado === "armando" ? { animation: "girar 1s linear infinite" } : undefined}>
+            <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+            <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" /><line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
+          </svg>}
+      {estado === "armando" && <style>{"@keyframes girar { to { transform: rotate(360deg) } }"}</style>}
     </button>
   );
 }
@@ -562,7 +568,7 @@ function FechaResumen({ titulo, jornada, partidos, lista, centrado }) {
 
 // Tabla en el celular: el club queda fijo a la izquierda y los números se deslizan
 // (sin barra de desplazamiento). Una sombra al lado del club avisa que hay más columnas.
-function TablaCelu({ tabla, colores, onVerEquipo }) {
+function TablaCelu({ tabla, colores, onVerEquipo, compartir }) {
   const [corrido, setCorrido] = useState(false);
   const [hayMas, setHayMas] = useState(false);
   const caja = useRef(null);
@@ -590,7 +596,10 @@ function TablaCelu({ tabla, colores, onVerEquipo }) {
         style={{ overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none" }}>
         <div style={{ width: ANCHO_CLUB + anchoNums + 8, minWidth: "100%" }}>
           <div style={{ display: "grid", gridTemplateColumns: grid, background: "#dcfce7", alignItems: "center" }}>
-            <span style={{ ...fijo("#dcfce7"), padding: "9px 0 9px 12px", fontSize: 10, color: "#166534", fontWeight: 700 }}>#&nbsp;&nbsp;&nbsp;Club</span>
+            <span style={{ ...fijo("#dcfce7"), padding: compartir ? "5px 8px 5px 12px" : "9px 0 9px 12px", fontSize: 10, color: "#166534", fontWeight: 700,
+              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <span>#&nbsp;&nbsp;&nbsp;Club</span>{compartir}
+            </span>
             {nums.map(h => <span key={h} style={{ fontSize: 10, color: "#166534", fontWeight: 700, textAlign: "center" }}>{h}</span>)}
             <span />
           </div>
@@ -681,11 +690,12 @@ function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores
   };
   return (
     <>
-      {datosCompartir && <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}><BotonCompartir armar={armarTabla} /></div>}
-      {!ancho ? <TablaCelu tabla={tabla} colores={colores} onVerEquipo={onVerEquipo} /> : <Card>
-        <div style={{ display: "grid", gridTemplateColumns: grid, padding: ancho ? "10px 16px" : "9px 14px", background: "#dcfce7", gap: 2 }}>
+      {!ancho ? <TablaCelu tabla={tabla} colores={colores} onVerEquipo={onVerEquipo} compartir={datosCompartir && <BotonCompartir armar={armarTabla} tam={24} />} /> : <Card>
+        <div style={{ display: "grid", gridTemplateColumns: grid, padding: ancho ? (datosCompartir ? "6px 16px" : "10px 16px") : "9px 14px", background: "#dcfce7", gap: 2, alignItems: "center" }}>
           {cols.map(h => (
-            <span key={h} title={titulos[h]} style={{ fontSize: ancho ? 11 : 10, color: "#166534", fontWeight: 700, textAlign: h === "Club" || h === "#" ? "left" : "center" }}>{h}</span>
+            h === "Club" && datosCompartir
+              ? <span key={h} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingRight: 10, fontSize: 11, color: "#166534", fontWeight: 700 }}>{h}<BotonCompartir armar={armarTabla} tam={26} /></span>
+              : <span key={h} title={titulos[h]} style={{ fontSize: ancho ? 11 : 10, color: "#166534", fontWeight: 700, textAlign: h === "Club" || h === "#" ? "left" : "center" }}>{h}</span>
           ))}
         </div>
         {tabla.map((club, i) => {
@@ -872,7 +882,7 @@ function FechasFixture({ partidos, clubes, onVerPartido, ancho, arriba, detalle 
               {(ancho || !datosCompartir) && <span style={{ fontSize: 11, color: "#166534", background: "#bbf7d0", padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>
                 {jugados}/{grupo.length} jugados
               </span>}
-              {datosCompartir && <BotonCompartir armar={armarFecha} />}
+              {datosCompartir && <BotonCompartir armar={armarFecha} tam={ancho ? 28 : 26} />}
             </span>
           </div>
           {grupo.map(p => <PartidoLineal key={p.docId} partido={p} clubes={clubes} onClick={onVerPartido} diaFecha={dia} ancho={ancho} />)}

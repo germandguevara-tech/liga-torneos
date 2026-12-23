@@ -108,7 +108,9 @@ export async function imagenTabla({ cfg, titulo, subtitulo, detalle, tabla, colo
   const escudos = await escudosDe(tabla);
   encabezado(ctx, { cfg, titulo, subtitulo, detalle });
 
-  const cols = [["Pts", 640], ["PJ", 712], ["G", 772], ["E", 832], ["P", 892], ["GF", 952], ["DG", 1012]];
+  // Centro de cada columna (GF, GC y DG más separadas: entran tres cifras)
+  const X = { Pts: 590, PJ: 650, G: 704, E: 756, P: 808, GF: 870, GC: 942, DG: 1012 };
+  const cols = Object.entries(X);
   let y = ALTO_ENC + 30;
   ctx.fillStyle = "#dcfce7";
   ctx.fillRect(30, y, ANCHO - 60, CAB);
@@ -132,23 +134,25 @@ export async function imagenTabla({ cfg, titulo, subtitulo, detalle, tabla, colo
     ctx.fillText(String(i + 1), 52, cy);
     dibujarEscudo(ctx, f, escudos.get(f.docId), 118, cy, 24);
     ctx.fillStyle = "#111827"; ctx.font = `700 29px ${FUENTE}`;
-    ctx.fillText(recortar(ctx, f.nombre || "", 440), 152, cy);
+    ctx.fillText(recortar(ctx, f.nombre || "", 395), 152, cy);
     ctx.textAlign = "center";
+    // Los puntos; si tiene descuento, va debajo, chiquito y en rojo
+    const conDesc = f.descuento > 0;
     ctx.font = `800 31px ${FUENTE}`; ctx.fillStyle = "#111827";
-    ctx.fillText(String(f.pts), 640, cy);
+    ctx.fillText(String(f.pts), X.Pts, conDesc ? cy - 9 : cy);
+    if (conDesc) {
+      ctx.fillStyle = "#dc2626"; ctx.font = `700 17px ${FUENTE}`;
+      ctx.fillText(`−${f.descuento} pts`, X.Pts, cy + 20);
+    }
     ctx.font = `500 28px ${FUENTE}`; ctx.fillStyle = "#374151";
-    [[f.pj, 712], [f.g, 772], [f.e, 832], [f.p, 892], [f.gf, 952]].forEach(([v, x]) => ctx.fillText(String(v ?? 0), x, cy));
+    [[f.pj, X.PJ], [f.g, X.G], [f.e, X.E], [f.p, X.P], [f.gf, X.GF], [f.gc, X.GC]].forEach(([v, x]) => ctx.fillText(String(v ?? 0), x, cy));
     ctx.font = `700 28px ${FUENTE}`;
     ctx.fillStyle = f.dg > 0 ? "#15803d" : f.dg < 0 ? "#dc2626" : "#374151";
-    ctx.fillText(`${f.dg > 0 ? "+" : ""}${f.dg}`, 1012, cy);
-    if (f.descuento > 0) {
-      ctx.fillStyle = "#dc2626"; ctx.font = `700 20px ${FUENTE}`; ctx.textAlign = "left";
-      ctx.fillText(`−${f.descuento}`, 668, cy - 14);
-    }
+    ctx.fillText(`${f.dg > 0 ? "+" : ""}${f.dg}`, X.DG, cy);
     y += FILA;
   });
-  ctx.fillStyle = "#9ca3af"; ctx.font = `500 22px ${FUENTE}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  ctx.fillText("Pts · PJ jugados · G ganados · E empatados · P perdidos · GF goles a favor · DG diferencia", 40, y + 22);
+  ctx.fillStyle = "#9ca3af"; ctx.font = `500 21px ${FUENTE}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillText(recortar(ctx, "PJ jugados · G ganados · E empatados · P perdidos · GF goles a favor · GC en contra · DG diferencia", ANCHO - 80), 40, y + 22);
   pie(ctx, alto, cfg);
   return canvas;
 }

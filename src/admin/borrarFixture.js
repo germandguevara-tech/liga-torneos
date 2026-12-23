@@ -16,5 +16,5 @@ export async function borrarFixture(zonaRef) {
 
 // Mensaje de error entendible (la función ya los manda en castellano)
 export function errorBorrado(e) {
-  return e?.message?.replace(/^.*?:\s*/, "") || "No se pudo borrar el fixture";
+  return e?.message?.replace(/^(FirebaseError|Error):\s*/, "") || "No se pudo borrar el fixture";
 }

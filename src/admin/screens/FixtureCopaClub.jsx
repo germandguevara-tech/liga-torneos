@@ -3,7 +3,7 @@ import { collection, doc, getDocs, writeBatch, updateDoc, query, where } from "f
 import { db } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { BotonAleatorio, mezclar } from "./FixtureAdmin";
-import FixtureFechas, { BarraFixture, hayAlgunResultado, FilaBotones, Chip, CompletarFechas, sumarDias } from "./FixturePorCruce";
+import FixtureFechas, { BarraFixture, hayAlgunResultado, FilaBotones, Chip, CompletarFechas, sumarDias, useOrdenFechas, FlechasFecha } from "./FixturePorCruce";
 import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { usePuedeAca } from "../permisos";
@@ -253,6 +253,8 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
 
   const assignedKey = assigned.join(",");
   useEffect(() => { setFechasBorradas(new Set()); }, [assignedKey, idaYVuelta]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { orden, mover, puede } = useOrdenFechas(rondas.length, idaYVuelta, assignedKey, setFechas);
+  const visible = ji => !fechasBorradas.has(ji);
 
   if (!grupo) return <EmptyState emoji="🏆" titulo="Seleccioná un grupo" descripcion="" />;
   if (N < 2)  return <Aviso>El {grupo.nombre} necesita al menos 2 clubes. Agregalos en la pestaña "Participantes".</Aviso>;
@@ -266,7 +268,8 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
   function buildFixtureAuto() {
     let jornada = 0;
     const items = [];
-    rondas.forEach((ronda, ji) => {
+    orden.forEach(ji => {
+      const ronda = rondas[ji];
       if (fechasBorradas.has(ji)) return;
       jornada++;
       ronda.forEach(([lId, vId]) => {
@@ -438,19 +441,22 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
                 onCompletar={(ini, dias) => setFechas(prev => {
                   const a = [...prev];
                   let k = 0;
-                  rondas.forEach((_, ji) => { if (fechasBorradas.has(ji)) return; a[ji] = sumarDias(ini, k * dias); k++; });
+                  orden.forEach(ji => { if (fechasBorradas.has(ji)) return; a[ji] = sumarDias(ini, k * dias); k++; });
                   return a;
                 })}
               />
-              {rondas.map((ronda, ji) => {
+              {orden.map((ji, pos) => {
+                const ronda = rondas[ji];
                 if (fechasBorradas.has(ji)) return null;
-                const jornadaVis    = rondas.slice(0, ji + 1).filter((_, k) => !fechasBorradas.has(k)).length;
+                const jornadaVis    = orden.slice(0, pos + 1).filter(visible).length;
                 const realesEnFecha = ronda.filter(([l, v]) => l !== null && v !== null);
                 const libreId       = ronda.find(([l, v]) => l === null || v === null)?.find(x => x !== null) ?? null;
                 const libreClub     = libreId ? clubes.find(c => c.docId === libreId) : null;
                 return (
                   <Card key={ji}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", background: "#f0fdf4", borderBottom: "1px solid #dcfce7" }}>
+                      <FlechasFecha puedeSubir={puede(pos, -1, visible)} puedeBajar={puede(pos, 1, visible)}
+                        onSubir={() => mover(pos, -1, visible)} onBajar={() => mover(pos, 1, visible)} />
                       <span style={{ fontSize: 12, fontWeight: 700, color: "#1a3a2a", whiteSpace: "nowrap" }}>Fecha {jornadaVis}</span>
                       <span style={{ color: "#9ca3af", fontSize: 14 }}>—</span>
                       <input type="date" value={fechas[ji] || ""}

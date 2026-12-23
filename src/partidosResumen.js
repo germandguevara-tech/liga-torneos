@@ -6,8 +6,9 @@ import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 // que mantiene al día una función de Firebase: 1 lectura en lugar de una por partido).
 // Si el resumen no existe o no está completo, lee los partidos uno por uno como antes.
 // Devuelve [{ docId, ...datos }] en el mismo orden que la lectura directa (por id).
-export async function leerPartidosCategoria(zonaRef, catId) {
-  try {
+// directo: saltea el resumen (recién se cambiaron partidos y la función todavía no lo actualizó)
+export async function leerPartidosCategoria(zonaRef, catId, directo = false) {
+  if (!directo) try {
     const r = await getDoc(doc(collection(zonaRef, "resumenPartidos"), catId));
     if (r.exists() && r.data().completo === true) {
       return Object.entries(r.data().partidos || {})

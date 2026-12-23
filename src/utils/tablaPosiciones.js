@@ -46,7 +46,20 @@ function goles(p) {
 
 export function calcularTabla({ clubes, partidos, sanciones = [], pV = 3, pE = 1, criterios }) {
   const ids = new Set(clubes.map(c => c.docId));
-  const jugados = partidos.filter(p => jugadoValido(p) && ids.has(p.localId) && ids.has(p.visitanteId));
+  // Partidos entre clubes de la zona. Un interzonal tiene un solo club de esta zona: cuenta
+  // para ese club (el rival suma en la tabla de su propia zona).
+  // En la tabla acumulada (varias zonas) el interzonal viene dos veces, una de cada zona:
+  // se cuenta una sola vez.
+  const vistos = new Set();
+  const jugados = partidos.filter(p => jugadoValido(p) &&
+    (p.esInterzonal ? (ids.has(p.localId) || ids.has(p.visitanteId)) : (ids.has(p.localId) && ids.has(p.visitanteId))))
+    .filter(p => {
+      if (!p.esInterzonal || !p.docId) return true;
+      const clave = (p.catId || "") + "/" + p.docId;
+      if (vistos.has(clave)) return false;
+      vistos.add(clave);
+      return true;
+    });
 
   const filas = clubes.map(club => {
     let g = 0, e = 0, p = 0, gf = 0, gc = 0, tarjetas = 0, pj = 0, descuentoWO = 0;

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { collection, getDocs, writeBatch, query, where, limit } from "firebase/firestore";
+import { collection, doc, getDocs, writeBatch, query, where, limit } from "firebase/firestore";
 import { db } from "../../firebase";
 import { Card, Spinner, EmptyState } from "../AdminUI";
 import { HistorialModal } from "../registro";
@@ -7,6 +7,8 @@ import { usePuedeAca } from "../permisos";
 import { useReglasZona } from "../reglasZona";
 import { leerPartidosCategoria } from "../../partidosResumen";
 import { GolesModal, PartidoRowInline, LibreRow } from "./FixtureAdmin";
+import { InterzonalLibreModal, FechaInterzonalModal } from "./InterzonalModales";
+import { deshacerInterzonal, quitarFechaInterzonal } from "../interzonal";
 
 // Fixture publicado: arriba tres filas de botones (categoría, rueda, fecha) y abajo la fecha
 // entera. "Todas" muestra cada cruce de clubes con todas sus categorías (en la compu, una
@@ -125,12 +127,18 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
   const [sinGuardar, setSinGuardar] = useState(0);
   const [editDia,    setEditDia]    = useState(null);
   const [guardandoDia, setGuardandoDia] = useState(false);
+  const [moverAbierto, setMoverAbierto] = useState(false);
+  const [version,      setVersion]      = useState(0);      // sube para volver a leer todo
+  const [libreIZ,      setLibreIZ]      = useState(null);   // club libre para armar un interzonal
+  const [fechaIZ,      setFechaIZ]      = useState(false);  // ventana de fecha interzonal
+  const conInterzonal = puedeArmar && !grupoId;             // solo en zonas de liga
+  const [moviendo,     setMoviendo]     = useState(false);
 
   const filtrar = lista => grupoId ? lista.filter(p => p.grupoId === grupoId) : lista;
 
   useEffect(() => {
     let vivo = true;
-    Promise.all(categorias.map(c => leerPartidosCategoria(zonaRef, c.docId).then(ps => filtrar(ps).map(p => ({ ...p, catId: c.docId })))))
+    Promise.all(categorias.map(c => leerPartidosCategoria(zonaRef, c.docId, version > 0).then(ps => filtrar(ps).map(p => ({ ...p, catId: c.docId })))))
       .then(listas => {
         if (!vivo) return;
         const todos = listas.flat();
@@ -139,7 +147,7 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
       })
       .catch(() => { if (vivo) { setResumen([]); setJornadaSel(1); } });
     return () => { vivo = false; };
-  }, [zonaRef.path, grupoId, categorias.map(c => c.docId).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zonaRef.path, grupoId, categorias.map(c => c.docId).join(","), version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function cargarFecha(j) {
     setCargando(true);
@@ -178,11 +186,16 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
 
   // Fechas y ruedas
   const jornadas = useMemo(() => resumen ? [...new Set(resumen.filter(p => !p.esLibre).map(p => p.jornada))].sort((a, b) => a - b) : [], [resumen]);
-  const hayRuedas = idaYVuelta && jornadas.length > 1;
-  const mitad = Math.ceil(jornadas.length / 2);
-  const ruedaDe = j => (hayRuedas && jornadas.indexOf(j) >= mitad) ? 2 : 1;
+  // Fecha interzonal completa: todos sus partidos son interzonales. No cuenta para partir las
+  // ruedas (queda en la rueda de la fecha anterior) ni tiene "vuelta".
+  const fechaInterzonal = j => { const ps = (resumen || []).filter(p => p.jornada === j && !p.esLibre); return ps.length > 0 && ps.every(p => p.esInterzonal); };
+  const normales = jornadas.filter(j => !fechaInterzonal(j));
+  const hayRuedas = idaYVuelta && normales.length > 1;
+  const mitad = Math.ceil(normales.length / 2);
+  const ruedaDe = j => (hayRuedas && normales.filter(x => x <= j).length > mitad) ? 2 : 1;
   const ruedaSel = jornadaSel != null ? ruedaDe(jornadaSel) : 1;
-  const jornadasRueda = hayRuedas ? (ruedaSel === 1 ? jornadas.slice(0, mitad) : jornadas.slice(mitad)) : jornadas;
+  const deRueda = r => jornadas.filter(j => ruedaDe(j) === r);
+  const jornadasRueda = hayRuedas ? deRueda(ruedaSel) : jornadas;
 
   const delaCat = ps => catSel === "todas" ? ps : ps.filter(p => p.catId === catSel);
   // "Fecha 9 — 14/03 (4/4)" para el selector del celular
@@ -196,7 +209,7 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
 
   function elegirRueda(r) {
     if (r === ruedaSel || !puedeSalir()) return;
-    const lista = r === 1 ? jornadas.slice(0, mitad) : jornadas.slice(mitad);
+    const lista = deRueda(r);
     const prox = proximaFecha(delaCat(resumen).filter(p => lista.includes(p.jornada)));
     setJornadaSel(lista.includes(prox) ? prox : lista[0]);
   }
@@ -235,6 +248,69 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
     } finally {
       setGuardandoDia(false);
     }
+  }
+
+  // ── Intercambiar dos fechas (solo si ninguna tiene partidos jugados) ──
+  // Se cambian los partidos de una fecha a la otra; el día queda en su número.
+  // Con ida y vuelta se intercambian también las vueltas, si tampoco tienen jugados.
+  const jugadaJ = j => (resumen || []).some(p => p.jornada === j && !p.esLibre && p.jugado);
+  const diaJ = j => (resumen || []).find(p => p.jornada === j && p.fecha)?.fecha || "";
+  function paresIntercambio(a, b) {
+    const pares = [[a, b]];
+    if (hayRuedas) {
+      const ia = normales.indexOf(a), ib = normales.indexOf(b), d = ia < mitad ? mitad : -mitad;
+      const va = ia < 0 || ib < 0 ? null : normales[ia + d], vb = ia < 0 || ib < 0 ? null : normales[ib + d];
+      if (va != null && vb != null && !jugadaJ(va) && !jugadaJ(vb)) pares.push([va, vb]);
+    }
+    return pares;
+  }
+  async function intercambiar(b) {
+    const a = jornadaSel;
+    const pares = paresIntercambio(a, b);
+    const texto = pares.map(([x, y]) => `Fecha ${x} ⇄ Fecha ${y}`).join(" y ");
+    if (!window.confirm(`¿Intercambiar ${texto}? Los partidos pasan de una fecha a la otra en todas las categorías. El día de cada fecha queda igual.`)) return;
+    setMoviendo(true);
+    try {
+      const cambios = [];
+      pares.forEach(([x, y]) => {
+        const dx = diaJ(x), dy = diaJ(y);
+        resumen.forEach(p => {
+          const ref = doc(zonaRef, "categorias", p.catId, "partidos", p.docId);
+          if (p.jornada === x) cambios.push([ref, { jornada: y, fecha: dy }, p]);
+          else if (p.jornada === y) cambios.push([ref, { jornada: x, fecha: dx }, p]);
+        });
+      });
+      await escribir(cambios.map(([ref, datos]) => [ref, datos]));
+      const porId = new Map(cambios.map(([, datos, p]) => [p.catId + "/" + p.docId, datos]));
+      setResumen(prev => prev.map(p => ({ ...p, ...(porId.get(p.catId + "/" + p.docId) || {}) })));
+      setMoverAbierto(false);
+      await cargarFecha(a);
+    } catch (e) {
+      window.alert("No se pudo intercambiar: " + e.message);
+    } finally {
+      setMoviendo(false);
+    }
+  }
+
+  function recargar(j) {
+    setVersion(v => v + 1);
+    if (j != null && j !== jornadaSel) setJornadaSel(j); else cargarFecha(jornadaSel);
+  }
+  async function deshacerIZ(cruce) {
+    if (!window.confirm(`¿Deshacer el interzonal ${cruce.localNombre} vs ${cruce.visitanteNombre}? Se borra en las dos zonas y los dos clubes vuelven a quedar libres.`)) return;
+    try {
+      await deshacerInterzonal({ zonaRef, partidos: Object.entries(cruce.porCat).map(([catId, p]) => ({ catId, docId: p.docId })), clubesA: clubes.map(c => c.docId) });
+      recargar();
+    } catch (e) { window.alert("No se pudo deshacer: " + e.message); }
+  }
+  async function quitarFechaIZ() {
+    const p = (resumen || []).find(x => x.jornada === jornadaSel && x.esInterzonal);
+    if (!p) return;
+    if (!window.confirm(`¿Quitar la Fecha ${jornadaSel} interzonal? Se borra en esta zona y en ${p.interzonal?.zonaNombre || "la otra"}, y las fechas siguientes vuelven un número.`)) return;
+    try {
+      await quitarFechaInterzonal({ zonaRef, categorias, numero: jornadaSel, zonaBId: p.interzonal.zonaId });
+      recargar(Math.max(1, jornadaSel - 1));
+    } catch (e) { window.alert("No se pudo quitar: " + e.message); }
   }
 
   if (!resumen || jornadaSel == null) return <Spinner />;
@@ -284,7 +360,7 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
             <button style={flecha} disabled={jornadas.indexOf(jornadaSel) <= 0}
               onClick={() => elegirFecha(jornadas[jornadas.indexOf(jornadaSel) - 1])} aria-label="Fecha anterior">‹</button>
             <select value={jornadaSel ?? ""} onChange={e => elegirFecha(Number(e.target.value))} style={selCel} aria-label="Fecha">
-              {(hayRuedas ? [[1, jornadas.slice(0, mitad)], [2, jornadas.slice(mitad)]] : [[0, jornadas]]).map(([r, lista]) => {
+              {(hayRuedas ? [[1, deRueda(1)], [2, deRueda(2)]] : [[0, jornadas]]).map(([r, lista]) => {
                 const ops = lista.map(j => <option key={j} value={j}>{textoFecha(j)}</option>);
                 return r ? <optgroup key={r} label={r === 1 ? "1ª rueda" : "2ª rueda"}>{ops}</optgroup> : ops;
               })}
@@ -304,6 +380,42 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
         {puedeArmar && editDia === null && (
           <button style={btnChico} onClick={() => setEditDia(diaFecha)}>📅 Cambiar día</button>
         )}
+        {conInterzonal && editDia === null && (
+          fechaInterzonal(jornadaSel) && !jugadaJ(jornadaSel)
+            ? <button style={{ ...btnChico, color: "#b91c1c", borderColor: "#fecaca" }} onClick={quitarFechaIZ}>✕ Quitar fecha interzonal</button>
+            : <button style={btnChico} onClick={() => setFechaIZ(true)} title="Agregar una fecha con cruces contra otra zona">🔀 Fecha interzonal</button>
+        )}
+        {puedeArmar && editDia === null && (
+          <div style={{ position: "relative" }}>
+            <button style={btnChico} onClick={() => setMoverAbierto(v => !v)} disabled={moviendo}
+              title={jugadaJ(jornadaSel) ? "Esta fecha ya tiene partidos jugados" : "Intercambiar esta fecha con otra"}>
+              {moviendo ? "..." : "⇅ Mover fecha"}
+            </button>
+            {moverAbierto && (
+              <>
+                <div onClick={() => setMoverAbierto(false)} style={{ position: "fixed", inset: 0, zIndex: 19 }} />
+                <div style={{ position: "absolute", left: 0, top: "110%", zIndex: 20, background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,0.12)", padding: 8, minWidth: 240, maxHeight: 320, overflowY: "auto" }}>
+                  {jugadaJ(jornadaSel) ? (
+                    <div style={{ fontSize: 12, color: "#6b7280", padding: 4 }}>Esta fecha ya tiene partidos jugados: no se puede mover.</div>
+                  ) : fechaInterzonal(jornadaSel) ? (
+                    <div style={{ fontSize: 12, color: "#6b7280", padding: 4 }}>Es una fecha interzonal: para cambiarla de lugar, quitala y volvé a agregarla en otro número.</div>
+                  ) : (
+                    <>
+                      <div style={{ fontSize: 11, color: "#6b7280", padding: "2px 4px 6px" }}>
+                        Intercambiar la Fecha {jornadaSel} con:{hayRuedas ? " (también se intercambian sus vueltas)" : ""}
+                      </div>
+                      {jornadasRueda.filter(j => j !== jornadaSel).map(j => (
+                        <MenuItem key={j} onClick={() => intercambiar(j)} deshabilitado={jugadaJ(j) || fechaInterzonal(j)} ayuda={jugadaJ(j) ? "Tiene partidos jugados" : fechaInterzonal(j) ? "Es una fecha interzonal" : ""}>
+                          Fecha {j}{diaJ(j) ? ` — ${fechaLeg(diaJ(j)).slice(0, 5)}` : ""}
+                        </MenuItem>
+                      ))}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
         {editDia !== null && (
           <>
             <input type="date" value={editDia} onChange={e => setEditDia(e.target.value)}
@@ -319,10 +431,21 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
 
       {cargando || !partidos ? <Spinner /> : catSel === "todas" ? (
         <FechaTodas key={jornadaSel} cruces={cruces} libres={libres} categorias={categorias} clubes={clubes} ligaId={ligaId}
+          onInterzonal={conInterzonal ? (id, nombre) => setLibreIZ({ id, nombre }) : null}
+          onDeshacerInterzonal={conInterzonal ? deshacerIZ : null}
           onAplicar={aplicar} ancho={ancho} onSinGuardar={setSinGuardar} />
       ) : (
         <FechaCategoria partidos={partidos[catSel] || []} catId={catSel} clubes={clubes} ligaId={ligaId}
           zonaRef={zonaRef} onAplicar={aplicar} ancho={ancho} />
+      )}
+
+      {libreIZ && (
+        <InterzonalLibreModal zonaRef={zonaRef} categorias={categorias} jornada={jornadaSel} club={libreIZ}
+          onClose={() => setLibreIZ(null)} onListo={() => { setLibreIZ(null); recargar(); }} />
+      )}
+      {fechaIZ && (
+        <FechaInterzonalModal zonaRef={zonaRef} categorias={categorias} clubesA={clubes} ultimaFecha={jornadas.length ? Math.max(...jornadas) : 0}
+          onClose={() => setFechaIZ(false)} onListo={n => { setFechaIZ(false); recargar(n); }} />
       )}
     </>
   );
@@ -368,7 +491,7 @@ function estadoInicial(p) {
 }
 const igual = (a, b) => a.gl === b.gl && a.gv === b.gv && a.modo === b.modo;
 
-function FechaTodas({ cruces, libres, categorias, clubes, ligaId, onAplicar, ancho, onSinGuardar }) {
+function FechaTodas({ cruces, libres, categorias, clubes, ligaId, onAplicar, ancho, onSinGuardar, onInterzonal, onDeshacerInterzonal }) {
   const puedeAca       = usePuedeAca();
   const puedeResultado = puedeAca("resultados");
   const reglas         = useReglasZona();
@@ -430,7 +553,7 @@ function FechaTodas({ cruces, libres, categorias, clubes, ligaId, onAplicar, anc
     }
   }
 
-  const props = { fila, setFila, elegirModo, esCambiado, puedeResultado, clubes, onGoles: setGoles, onHistorial: setHistorial, onAplicar, hayCambios: cambiados.length > 0 };
+  const props = { fila, setFila, elegirModo, esCambiado, puedeResultado, clubes, onGoles: setGoles, onHistorial: setHistorial, onAplicar, hayCambios: cambiados.length > 0, onDeshacerInterzonal };
 
   return (
     <>
@@ -447,6 +570,10 @@ function FechaTodas({ cruces, libres, categorias, clubes, ligaId, onAplicar, anc
             <LogoMini club={club} size={20} />
             <span style={{ fontSize: 12, color: "#374151" }}>{club?.nombre || nombre}</span>
             <span style={{ fontSize: 11, fontWeight: 700, background: "#fef9c3", color: "#854d0e", padding: "2px 8px", borderRadius: 20 }}>LIBRE</span>
+            {onInterzonal && (
+              <button onClick={() => onInterzonal(id, club?.nombre || nombre)} title="Que juegue con un club libre de otra zona"
+                style={{ ...btnChico, padding: "2px 8px" }}>⇄ Interzonal</button>
+            )}
           </div>
         );
       })}
@@ -622,13 +749,19 @@ function EstadoCruce({ cruce, relleno }) {
   const ps = Object.values(cruce.porCat);
   const postergado = ps.some(p => p.postergado && !p.jugado);
   const reprog = ps.find(p => p.fechaReprogramada && !p.jugado)?.fechaReprogramada;
-  if (!postergado && !reprog) return null;
-  return (
+  const iz = ps.find(p => p.esInterzonal)?.interzonal;
+  const etiquetaIZ = iz && (
+    <div style={{ marginTop: relleno ? 0 : 5, padding: relleno ? "5px 12px" : "2px 6px", background: "#eff6ff", borderRadius: relleno ? 0 : 6, fontSize: 11, fontWeight: 700, color: "#1d4ed8" }}>
+      🔀 Interzonal · {iz.zonaNombre}
+    </div>
+  );
+  if (!postergado && !reprog) return etiquetaIZ || null;
+  return (<>{etiquetaIZ}
     <div style={{ marginTop: relleno ? 0 : 5, padding: relleno ? "6px 12px" : "2px 6px", background: "#fff7ed", borderRadius: relleno ? 0 : 6, fontSize: 11, fontWeight: 600, color: "#b45309" }}>
       {postergado ? "⏸ Postergado — sin día" : `📅 Se juega el ${fechaLeg(reprog)}`}
       {ps.some(p => p.jugado) && <span style={{ fontWeight: 400 }}> (las sin jugar)</span>}
     </div>
-  );
+  </>);
 }
 
 // ⋮ de cada celda de la planilla: W.O., goles y tarjetas, historial
@@ -673,7 +806,7 @@ function MenuCelda({ p, fila, elegirModo, puedeResultado, clubes, esCambiado, on
 }
 
 // Calendario de un cruce: postergar, reprogramar, volver al día de la fecha, invertir localía
-function MenuCalendario({ cruce, onAplicar, hayCambios }) {
+function MenuCalendario({ cruce, onAplicar, hayCambios, onDeshacerInterzonal }) {
   const puedeArmar = usePuedeAca()("armado");
   const [abierto, setAbierto] = useState(false);
   const [reprogramar, setReprogramar] = useState(null);
@@ -711,6 +844,9 @@ function MenuCalendario({ cruce, onAplicar, hayCambios }) {
           <MenuItem onClick={() => { setAbierto(false); setReprogramar(reprog || ""); }}>📅 Reprogramar (poner día)</MenuItem>
           {(postergado || reprog) && <MenuItem onClick={() => cambiar(() => ({ postergado: false, fechaReprogramada: "" }))}>↩ Vuelve al día de la fecha</MenuItem>}
           <MenuItem onClick={invertir} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : ""}>⇄ Invertir localía</MenuItem>
+          {onDeshacerInterzonal && ps.some(p => p.esInterzonal) && (
+            <MenuItem onClick={() => { setAbierto(false); onDeshacerInterzonal(cruce); }} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : "Los dos clubes vuelven a quedar libres"}>✕ Deshacer interzonal</MenuItem>
+          )}
         </div>
       )}
       {reprogramar !== null && (
@@ -794,6 +930,54 @@ export function BarraFixture({ exportando, onExportar, errorExport, puedeArmar, 
       {errorExport && (
         <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "6px 10px", fontSize: 12, color: "#dc2626" }}>{errorExport}</div>
       )}
+    </>
+  );
+}
+
+// ── Armado: mover fechas (cambia el orden de las rondas, no cómo se calculan) ─────────
+// orden[posición] = índice de la ronda que se juega en esa fecha. Las flechas intercambian
+// con la fecha visible de al lado, dentro de la misma rueda. Con ida y vuelta, la vuelta se
+// mueve igual (así la segunda rueda queda en el mismo orden). El día queda en su número.
+export function useOrdenFechas(total, idaYVuelta, reinicio, setFechas) {
+  const identidad = () => [...Array(total).keys()];
+  // si cambian los clubes o la cantidad de fechas, vuelve al orden de siempre
+  const clave = `${total}|${reinicio}|${idaYVuelta}`;
+  const [estado, setEstado] = useState(() => ({ clave, orden: identidad() }));
+  const o = estado.clave === clave ? estado.orden : identidad();
+  const mitad = idaYVuelta ? total / 2 : total;
+
+  function destino(pos, dir, visible) {
+    const ini = pos < mitad ? 0 : mitad, fin = pos < mitad ? mitad : total;
+    for (let q = pos + dir; q >= ini && q < fin; q += dir) if (visible(o[q])) return q;
+    return -1;
+  }
+  function mover(pos, dir, visible) {
+    const q = destino(pos, dir, visible);
+    if (q < 0) return;
+    const pares = [[pos, q]];
+    if (idaYVuelta) {
+      const d = pos < mitad ? mitad : -mitad;
+      if (visible(o[pos + d]) && visible(o[q + d])) pares.push([pos + d, q + d]);
+    }
+    const nuevo = [...o];
+    pares.forEach(([a, b]) => { [nuevo[a], nuevo[b]] = [nuevo[b], nuevo[a]]; });
+    // el día queda en la posición: se intercambian los días de las rondas movidas
+    setFechas(prev => {
+      const f = [...prev];
+      pares.forEach(([a, b]) => { [f[o[a]], f[o[b]]] = [f[o[b]], f[o[a]]]; });
+      return f;
+    });
+    setEstado({ clave, orden: nuevo });
+  }
+  return { orden: o, mover, puede: (pos, dir, visible) => destino(pos, dir, visible) >= 0 };
+}
+
+export function FlechasFecha({ onSubir, onBajar, puedeSubir, puedeBajar }) {
+  const b = activo => ({ background: "#fff", border: "1px solid #d1fae5", borderRadius: 6, width: 26, height: 24, padding: 0, cursor: activo ? "pointer" : "default", fontSize: 12, fontWeight: 800, color: "#166534", opacity: activo ? 1 : 0.3, flexShrink: 0 });
+  return (
+    <>
+      <button style={b(puedeSubir)} disabled={!puedeSubir} onClick={onSubir} title="Mover esta fecha una antes">↑</button>
+      <button style={b(puedeBajar)} disabled={!puedeBajar} onClick={onBajar} title="Mover esta fecha una después">↓</button>
     </>
   );
 }

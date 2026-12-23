@@ -17,16 +17,17 @@ export const esJornadaPO = j => j >= JORNADA_PO;
 
 // Todos los partidos de la zona, con su categoría. tipoPlayoff ("club" | "categoria")
 // suma también los partidos de play off de la zona, uno por categoría y por partido.
-export async function partidosDeZona(zonaRef, categorias, tipoPlayoff = null) {
+// opciones.soloPublicadas: del play off, solo las rondas publicadas (para el sitio)
+export async function partidosDeZona(zonaRef, categorias, tipoPlayoff = null, opciones = {}) {
   const listas = await Promise.all(categorias.map(c =>
     getDocs(collection(zonaRef, "categorias", c.docId, "partidos"))
       .then(s => s.docs.map(d => ({ docId: d.id, catId: c.docId, ...d.data() })))
       .catch(() => [])));
-  const po = tipoPlayoff ? await partidosPlayOff(zonaRef, categorias, tipoPlayoff).catch(() => []) : [];
+  const po = tipoPlayoff ? await partidosPlayOff(zonaRef, categorias, tipoPlayoff, opciones).catch(() => []) : [];
   return [...listas.flat(), ...po];
 }
 
-async function partidosPlayOff(zonaRef, categorias, tipoPlayoff) {
+async function partidosPlayOff(zonaRef, categorias, tipoPlayoff, { soloPublicadas = false } = {}) {
   const out = [];
   async function leer(copasCol, catIds, esModoClub) {
     const copas = await getDocs(copasCol).catch(() => null);
@@ -36,6 +37,7 @@ async function partidosPlayOff(zonaRef, categorias, tipoPlayoff) {
         .sort((a, b) => (a.orden || 0) - (b.orden || 0));
       ramas.forEach((rama, ri) => (rama.partidos || []).forEach(p => {
         if (!p.localId || !p.visitanteId) return;
+        if (soloPublicadas && !rama.publicada) return;
         (p.idaVuelta ? ["ida", "vuelta"] : ["ida"]).forEach(pi => {
           const v = pi === "vuelta", suf = v ? "Vuelta" : "";
           const base = {
@@ -134,7 +136,7 @@ export function textoFechas(lista, nombre) {
 
 // ── Otros torneos (sumar amarillas del Apertura en el Clausura, por ejemplo) ──────
 // rutas: [{ ruta: "temporadas/t/competencias/c/zonas/z", nombre }]
-export async function datosDeOtrasZonas(ligaId, rutas) {
+export async function datosDeOtrasZonas(ligaId, rutas, opciones = {}) {
   return Promise.all((rutas || []).map(async ({ ruta, nombre }) => {
     try {
       const zonaRef = doc(db, "ligas", ligaId, ...ruta.split("/"));
@@ -143,7 +145,7 @@ export async function datosDeOtrasZonas(ligaId, rutas) {
       const z = zSnap.data() || {};
       const categorias = cSnap.docs.map(d => ({ docId: d.id, ...d.data() }));
       const tipoPlayoff = ["copa_club", "elim_club"].includes(z.tipo) ? (z.tipoPlayoff || "club") : null;
-      const partidos = await partidosDeZona(zonaRef, categorias, tipoPlayoff);
+      const partidos = await partidosDeZona(zonaRef, categorias, tipoPlayoff, opciones);
       return { ruta, nombre, zonaRef, categorias, partidos, suspensiones: sSnap.docs.map(d => ({ docId: d.id, ...d.data() })) };
     } catch {
       return { ruta, nombre, error: true, categorias: [], partidos: [], suspensiones: [] };

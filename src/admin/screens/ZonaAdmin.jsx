@@ -267,7 +267,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
       </div>
 
       {/* En Reglas y Participantes se usa todo el ancho en la compu; el resto de las pestañas, por ahora, angostas */}
-      <div className={anchoCompleto ? "admin-ancho" : undefined}
+      <div className={anchoCompleto ? (tabVisible === "tablas" ? "admin-ancho medio" : "admin-ancho") : undefined}
         style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, ...(anchoCompleto ? {} : { maxWidth: 600, margin: "0 auto" }) }}>
         {/* Las pestañas eligen la primera categoría al abrirse: esperan a que estén cargadas */}
         {cargandoCats || cargandoClubes ? <Spinner /> : <>

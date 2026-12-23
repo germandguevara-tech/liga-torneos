@@ -3,6 +3,7 @@ import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
 import { leerPartidosCategoria } from "./partidosResumen";
 import { aplicarCabecera } from "./ligaActual";
+import { partidosDeZona, calcularSuspension, nombreFecha } from "./admin/sanciones";
 import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores, criteriosDeZona } from "./utils/tablaPosiciones";
 
 
@@ -42,7 +43,7 @@ function useAncho() {
   return ancho;
 }
 // Pestañas que ya tienen su versión para la computadora, con su ancho
-const ANCHO_PESTANA = { Fixture: 820, Posiciones: 820, Tablas: 820 };
+const ANCHO_PESTANA = { Fixture: 820, Posiciones: 820, Tablas: 820, Sancionados: 900 };
 // Fecha que se muestra al entrar: la primera con partidos por jugar (sin contar los
 // postergados o reprogramados, que quedan colgados); si están todas jugadas, la última
 function fechaActual(partidos, jornadas) {
@@ -975,58 +976,172 @@ function TabVallas({ partidos, clubes }) {
   );
 }
 
-function TabSancionados({ zonaRef }) {
-  const [activos,   setActivos]   = useState([]);
+// Sancionados: se calcula con el fixture al día (la fecha libre no cuenta; la postergada
+// sí, y hasta que se juegue no se cumple). Los partidos de play off cuentan como fechas
+// siguientes y se nombran por su ronda ("Semifinal (ida)").
+const TIPO_SANCION = {
+  roja:      { texto: "Roja",                      icono: "🟥" },
+  amarillas: { texto: "Acumulación de amarillas",  icono: "🟨" },
+  arrastre:  { texto: "Viene de otro torneo",      icono: "⏭️" },
+};
+function TabSancionados({ zonaRef, zona, categorias, clubes, ancho }) {
+  const [partidos,  setPartidos]  = useState([]);
+  const [lista,     setLista]     = useState([]);
   const [cargando,  setCargando]  = useState(true);
+  const [filtroClub, setFiltroClub] = useState("");
+  const [filtroCat,  setFiltroCat]  = useState("");
 
   useEffect(() => {
-    getDocs(collection(zonaRef, "suspensiones"))
-      .then(snap => {
-        const items = snap.docs
-          .map(d => ({ docId: d.id, ...d.data() }))
-          .filter(s => !s.cumplida)
-          .sort((a, b) => (a.fechaVuelve || 0) - (b.fechaVuelve || 0));
-        setActivos(items);
+    if (!categorias.length) return;
+    const tipoPlayoff = ["copa_club", "elim_club"].includes(zona.tipo) ? (zona.tipoPlayoff || "club") : null;
+    Promise.all([partidosDeZona(zonaRef, categorias, tipoPlayoff), getDocs(collection(zonaRef, "suspensiones"))])
+      .then(([ps, snap]) => {
+        const items = snap.docs.map(d => ({ docId: d.id, ...d.data() }))
+          // Las descartadas y las que se dieron por cumplidas a mano no se muestran
+          .filter(s => !s.descartada && !(s.cumplida && s.modoCumplida !== "auto"))
+          .map(s => ({ ...s, est: calcularSuspension(ps, s) }))
+          .filter(s => s.est.sinFixture ? !s.cumplida : !s.est.cumplida)
+          .sort((a, b) => (a.est.vuelve ?? 0) - (b.est.vuelve ?? 0) || (a.jugadorNombre || "").localeCompare(b.jugadorNombre || ""));
+        setPartidos(ps);
+        setLista(items);
       })
       .catch(() => {})
       .finally(() => setCargando(false));
-  }, []);
+  }, [categorias]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (cargando) return <Spinner />;
+  if (lista.length === 0) return <div style={{ textAlign: "center", padding: 28, color: "#9ca3af", fontSize: 13 }}>Sin sancionados</div>;
 
-  if (activos.length === 0) {
-    return (
-      <div style={{ textAlign: "center", padding: 28, color: "#9ca3af", fontSize: 13 }}>
-        Sin sancionados activos
-      </div>
-    );
+  const club = s => clubes.find(c => c.docId === s.clubId) || { nombre: s.clubNombre };
+  const clubesCon = [...new Map(lista.map(s => [s.clubId, club(s).nombre || s.clubNombre])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const nomCat = s => categorias.find(c => c.docId === s.categoriaId)?.nombre || s.categoriaNombre || "";
+  const catsCon = [...new Map(lista.map(s => [s.categoriaId, nomCat(s)])).entries()];
+  const filtrada = lista.filter(s => (!filtroClub || s.clubId === filtroClub) && (!filtroCat || s.categoriaId === filtroCat));
+
+  // Qué fechas no juega (tachadas las que ya cumplió) y cuándo vuelve
+  function datos(s) {
+    const nom = j => nombreFecha(partidos, s, j);
+    const faltan = new Set((s.est.faltan || []).map(f => f.jornada));
+    const fechas = (s.est.fechas || []).map(j => ({ j, texto: nom(j), cumplida: !s.est.sinFixture && !faltan.has(j), postergada: (s.est.faltan || []).some(f => f.jornada === j && f.postergado) }));
+    const sinMas = !s.est.sinFixture && !s.est.completa ? (Number(s.cantidadFechas) || 1) - fechas.length : 0;
+    const vuelve = sinMas > 0 ? null : nom(s.est.vuelve);
+    const p = partidos.find(x => x.catId === s.categoriaId && x.jornada === s.est.vuelve && (x.localId === s.clubId || x.visitanteId === s.clubId));
+    const dia = sinMas > 0 ? "" : (p?.fechaReprogramada || p?.fecha || "");
+    return { fechas, sinMas, vuelve, dia };
   }
-
-  return (
-    <Card>
-      <div style={{ padding: "9px 14px", background: "#dcfce7", display: "flex", alignItems: "center", gap: 6 }}>
-        <span>🚫</span>
-        <span style={{ fontWeight: 700, fontSize: 13, color: "#111827" }}>Sancionados</span>
-      </div>
-      {activos.map((s, i) => (
-        <div key={s.docId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderTop: i > 0 ? "1px solid #f0fdf4" : "none" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.jugadorNombre}</div>
-            <div style={{ fontSize: 11, color: "#6b7280", marginTop: 1 }}>
-              {s.clubNombre}{s.categoriaNombre ? ` · ${s.categoriaNombre}` : ""}
-            </div>
-          </div>
-          <div style={{ flexShrink: 0, textAlign: "right" }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#991b1b", background: "#fee2e2", padding: "2px 8px", borderRadius: 20 }}>
-              Vuelve fecha {s.fechaVuelve}
-            </div>
-            <div style={{ fontSize: 10, color: "#6b7280", marginTop: 3 }}>
-              {s.cantidadFechas} fecha{s.cantidadFechas !== 1 ? "s" : ""}
-            </div>
-          </div>
-        </div>
+  const tipo = s => TIPO_SANCION[s.origen?.tipo] || { texto: "Sanción", icono: "🚫" };
+  // "Fechas 2 y 4" si son todas fechas comunes; si hay play off, cada una con su nombre
+  const noJuega = ({ fechas, sinMas }) => {
+    const comunes = fechas.length > 0 && fechas.every(f => /^Fecha \d+$/.test(f.texto));
+    return (
+    <>
+      {comunes && (fechas.length > 1 ? "Fechas " : "Fecha ")}
+      {fechas.map((f, i) => (
+        <span key={f.j}>
+          {i > 0 && (i === fechas.length - 1 && !sinMas ? " y " : ", ")}
+          <span style={f.cumplida ? { textDecoration: "line-through", color: "#9ca3af" } : { fontWeight: 600, color: "#111827" }}
+            title={f.cumplida ? "Ya la cumplió" : f.postergada ? "Partido postergado: la cumple cuando se juegue" : undefined}>
+            {comunes ? f.j : f.texto}{f.postergada ? " (postergada)" : ""}
+          </span>
+        </span>
       ))}
+      {sinMas > 0 && <span style={{ color: "#b45309", fontWeight: 600 }}>{fechas.length ? " y " : ""}{sinMas === 1 ? "1 fecha más" : `${sinMas} fechas más`}</span>}
+    </>
+    );
+  };
+  const vuelveChip = d => (
+    <span style={{ fontSize: 11, fontWeight: 700, color: d.vuelve ? "#166534" : "#92400e", background: d.vuelve ? "#dcfce7" : "#fef3c7", padding: "3px 9px", borderRadius: 20, whiteSpace: "nowrap" }}>
+      {d.vuelve ? <>Vuelve: {d.vuelve}{d.dia ? ` · ${diaCorto(d.dia)}` : ""}</> : "Sin fecha todavía"}
+    </span>
+  );
+
+  const filtros = (clubesCon.length > 1 || catsCon.length > 1) && (ancho ? (
+    <Card style={{ padding: "10px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+      {clubesCon.length > 1 && (
+        <FilaBotones etiqueta="Club">
+          <Chip activo={!filtroClub} onClick={() => setFiltroClub("")}>Todos</Chip>
+          {clubesCon.map(([id, n]) => <Chip key={id} activo={filtroClub === id} onClick={() => setFiltroClub(id)}>{n}</Chip>)}
+        </FilaBotones>
+      )}
+      {catsCon.length > 1 && (
+        <FilaBotones etiqueta="Categoría">
+          <Chip activo={!filtroCat} onClick={() => setFiltroCat("")}>Todas</Chip>
+          {catsCon.map(([id, n]) => <Chip key={id} activo={filtroCat === id} onClick={() => setFiltroCat(id)}>{n}</Chip>)}
+        </FilaBotones>
+      )}
     </Card>
+  ) : (
+    <div style={{ display: "flex", gap: 8 }}>
+      {clubesCon.length > 1 && (
+        <select value={filtroClub} onChange={e => setFiltroClub(e.target.value)} style={{ ...estiloSelect, flex: 1, minWidth: 0 }}>
+          <option value="">Todos los clubes</option>
+          {clubesCon.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+        </select>
+      )}
+      {catsCon.length > 1 && (
+        <select value={filtroCat} onChange={e => setFiltroCat(e.target.value)} style={{ ...estiloSelect, flex: 1, minWidth: 0 }}>
+          <option value="">Todas las categorías</option>
+          {catsCon.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+        </select>
+      )}
+    </div>
+  ));
+
+  const cols = "minmax(0,1.3fr) minmax(0,1fr) 90px minmax(0,1.6fr) 170px";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {filtros}
+      <Card>
+        <div style={{ padding: ancho ? "11px 18px" : "9px 14px", background: "#dcfce7", display: "flex", alignItems: "center", gap: 6 }}>
+          <span>🚫</span>
+          <span style={{ fontWeight: 700, fontSize: 13, color: "#111827", flex: 1 }}>Sancionados</span>
+          <span style={{ fontSize: 11, color: "#166534", background: "#bbf7d0", padding: "2px 8px", borderRadius: 20 }}>{filtrada.length}</span>
+        </div>
+        {ancho && (
+          <div style={{ display: "grid", gridTemplateColumns: cols, gap: 10, padding: "8px 18px", fontSize: 10, fontWeight: 700, color: "#166534", textTransform: "uppercase", letterSpacing: 0.4, borderBottom: "1px solid #f0fdf4" }}>
+            <span>Jugador</span><span>Club</span><span>Categoría</span><span>No juega</span><span>Vuelve</span>
+          </div>
+        )}
+        {filtrada.length === 0 && <div style={{ padding: 18, textAlign: "center", color: "#9ca3af", fontSize: 13 }}>Sin sancionados con este filtro</div>}
+        {filtrada.map((s, i) => {
+          const d = datos(s), t = tipo(s), c = club(s);
+          if (ancho) return (
+            <div key={s.docId} style={{ display: "grid", gridTemplateColumns: cols, gap: 10, alignItems: "center", padding: "11px 18px", borderTop: i > 0 ? "1px solid #f0fdf4" : "none" }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.jugadorNombre}</div>
+                <div style={{ fontSize: 11, color: "#6b7280", marginTop: 1 }}>{t.icono} {t.texto}</div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                <Escudo club={c} size={22} />
+                <span style={{ fontSize: 12, color: "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.nombre}</span>
+              </div>
+              <span style={{ fontSize: 12, color: "#374151" }}>{nomCat(s)}</span>
+              <span style={{ fontSize: 12, color: "#374151", lineHeight: 1.5 }}>{noJuega(d)}</span>
+              <span>{vuelveChip(d)}</span>
+            </div>
+          );
+          return (
+            <div key={s.docId} style={{ padding: "11px 14px", borderTop: i > 0 ? "1px solid #f0fdf4" : "none", display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Escudo club={c} size={28} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.jugadorNombre}</div>
+                  <div style={{ fontSize: 11, color: "#6b7280", marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {c.nombre}{nomCat(s) ? ` · ${nomCat(s)}` : ""}
+                  </div>
+                </div>
+                <span style={{ fontSize: 10, color: "#6b7280", whiteSpace: "nowrap" }}>{t.icono} {t.texto}</span>
+              </div>
+              <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.5 }}>No juega: {noJuega(d)}</div>
+              <div>{vuelveChip(d)}</div>
+            </div>
+          );
+        })}
+      </Card>
+      <div style={{ fontSize: 11, color: "#9ca3af", padding: "0 4px", lineHeight: 1.5 }}>
+        La fecha libre no cuenta. Si un partido se posterga, el jugador lo cumple cuando se juegue. Las fechas tachadas ya las cumplió.
+      </div>
+    </div>
   );
 }
 
@@ -1757,7 +1872,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
         {(esCopaClub || esElimClub) && tab === "Play Off" && (
           <TabPlayOffCopaClub zonaRef={zonaRef} zona={zona} clubes={clubes} categorias={categorias} />
         )}
-        {esCopaClub && tab === "Sancionados" && <TabSancionados zonaRef={zonaRef} />}
+        {esCopaClub && tab === "Sancionados" && <TabSancionados zonaRef={zonaRef} zona={zona} categorias={categoriasFixture} clubes={clubesTodos.length ? clubesTodos : clubes} ancho={ancho} />}
 
         {/* Todos los demás tipos */}
         {!esCopaClub && !esElimClub && (cargando ? <Spinner /> : (
@@ -1775,7 +1890,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
             {tab === "Fair Play"   && <TabFairPlay partidos={partidos} clubes={clubes} />}
             {tab === "Goleadores"  && <TabGoleadores partidos={partidos} clubes={clubes} onVerJugador={setGoleadorSel} />}
             {tab === "Vallas"      && <TabVallas partidos={partidos} clubes={clubes} />}
-            {tab === "Sancionados" && <TabSancionados zonaRef={zonaRef} />}
+            {tab === "Sancionados" && <TabSancionados zonaRef={zonaRef} zona={zona} categorias={categoriasFixture} clubes={clubesTodos.length ? clubesTodos : clubes} ancho={ancho} />}
           </>
         ))}
       </div>

@@ -11,6 +11,7 @@ import { calcularTabla, criteriosDeZona, CRITERIOS, coloresDeZona, colorDeFila, 
 import { ReglasZonaContext, REGLAS_WO_POR_DEFECTO } from "../reglasZona";
 import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { exportarTablasExcel, exportarFechaExcel } from "../utils/exportarExcel";
+import { useAncho, ElegirTabla, TablaPosicionesTablas, ListaDescuentos, DetalleClubModal, descuentosWO } from "./TablasZona";
 
 export default function ZonaAdmin(props) {
   // Las partes de adentro de la zona preguntan los permisos de esta liga
@@ -242,7 +243,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones" }] : []),
   ];
   const tabVisible = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
-  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes" || (tabVisible === "fixture" && zonaPublicada);
+  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes" || tabVisible === "tablas" || (tabVisible === "fixture" && zonaPublicada);
 
   return (
     <ReglasZonaContext.Provider value={woGuardado}>
@@ -1092,6 +1093,9 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
   const [cargando,          setCargando]          = useState(false);
   const [modalSancion,      setModalSancion]      = useState(null);
   const [pendingDelSancion, setPendingDelSancion] = useState(null);
+  const [detalle,           setDetalle]           = useState(null); // { fila, posicion, partidos }
+  const ancho = useAncho();
+  const nombreCat = id => categorias.find(c => c.docId === id)?.nombre || "";
 
   const sel   = opciones.find(o => o.id === selId);
   const pV    = zona.puntosPorVictoria ?? 3;
@@ -1114,7 +1118,7 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
         const results = await Promise.all(
           catIds.map(catId =>
             getDocs(collection(doc(collection(zonaRef, "categorias"), catId), "partidos"))
-              .then(snap => snap.docs.map(d => ({ docId: d.id, ...d.data() })))
+              .then(snap => snap.docs.map(d => ({ docId: d.id, catId, ...d.data() })))
           )
         );
         setPartidos(results.flat());
@@ -1125,7 +1129,7 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
           getDocs(collection(catRef, "partidos")),
           getDoc(catRef),
         ]);
-        setPartidos(pSnap.docs.map(d => ({ docId: d.id, ...d.data() })));
+        setPartidos(pSnap.docs.map(d => ({ docId: d.id, catId: selId, ...d.data() })));
         setSanciones(catSnap.data()?.sanciones || []);
       }
     } finally {
@@ -1192,13 +1196,8 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
 
   return (
     <>
-      {opciones.length > 1 && (
-        <Campo label="Ver tabla de">
-          <SelectAdmin value={selId} onChange={e => setSelId(e.target.value)}>
-            {opciones.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-          </SelectAdmin>
-        </Campo>
-      )}
+      <ElegirTabla opciones={opciones} valor={selId} ancho={ancho}
+        onChange={id => { setSelId(id); setDetalle(null); setModalSancion(null); setPendingDelSancion(null); }} />
 
       {cargando ? <Spinner /> : (
         <>
@@ -1209,37 +1208,20 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
             return (
               <div key={grupo.id}>
                 <SeccionLabel>{grupo.nombre}</SeccionLabel>
-                <TablaPosicionesTablas tabla={tabla} colores={coloresDeZona(zona)} />
+                <TablaPosicionesTablas tabla={tabla} colores={coloresDeZona(zona)} ancho={ancho}
+                  partidos={sel?.tipo === "cat" ? grupoPartidos : null}
+                  fairPlay={criteriosDeZona(zona.criteriosDesempate).some(c => c.id === "fairPlay" && c.activo)}
+                  onClub={f => setDetalle({ fila: f, posicion: tabla.findIndex(r => r.docId === f.docId) + 1, partidos: grupoPartidos })} />
               </div>
             );
           })}
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
-            <SeccionLabel>Descuentos de puntos</SeccionLabel>
-            {puedeSancionar && <button onClick={() => setModalSancion("nueva")}
-              style={{ background: "none", border: "1px solid #fca5a5", borderRadius: 6, color: "#dc2626", cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "3px 8px" }}>
-              + Agregar
-            </button>}
-          </div>
-          {sanciones.length > 0 && (
-            <Card>
-              <div style={{ padding: "8px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
-                {sanciones.map((s, i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                    <span style={{ flex: 1 }}>
-                      <b>{s.clubNombre}</b> · <span style={{ color: "#dc2626", fontWeight: 700 }}>−{s.puntos} pts</span>
-                      {s.motivo && <span style={{ color: "#6b7280" }}> · {s.motivo}</span>}
-                    </span>
-                    {puedeSancionar && <>
-                    <button onClick={() => setModalSancion(i)}
-                      style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 13 }}>✏️</button>
-                    <button onClick={() => setPendingDelSancion(i)}
-                      style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 14 }}>✕</button>
-                    </>}
-                  </div>
-                ))}
-              </div>
-            </Card>
+          <ListaDescuentos sanciones={sanciones} clubes={clubes} puedeSancionar={puedeSancionar}
+            wo={descuentosWO(partidos, new Set(grupos.flatMap(g => g.clubes || [])), sel?.tipo === "cat" ? null : nombreCat)}
+            onAgregar={() => setModalSancion("nueva")} onEditar={setModalSancion} onBorrar={setPendingDelSancion} />
+          {detalle && (
+            <DetalleClubModal fila={detalle.fila} posicion={detalle.posicion} partidos={detalle.partidos} sanciones={sanciones}
+              wo={descuentosWO(detalle.partidos, null, sel?.tipo === "cat" ? null : nombreCat)} nombreCat={nombreCat} ancho={ancho} onClose={() => setDetalle(null)} />
           )}
         </>
       )}
@@ -1265,8 +1247,8 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
 // ══════════════════════════════════════════════════════════════════════════════
 // TAB TABLAS
 // ══════════════════════════════════════════════════════════════════════════════
-function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTablaConf, tablaAcumConf, setTablaAcumConf, compRef }) {
-  const puedeSancionar = usePuedeAca()("tarjetas");
+function TabTablas(props) {
+  const { zonaRef, zona, grupos, clubes, categorias, tablaConf, setTablaConf } = props;
   // Copa por club: tablas separadas por grupo para cada categoría
   if (zona.tipo === "copa_club") {
     return (
@@ -1276,6 +1258,11 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
       />
     );
   }
+  return <TabTablasLiga {...props} />;
+}
+
+function TabTablasLiga({ zonaRef, zona, clubes, categorias, tablaConf, setTablaConf, tablaAcumConf, setTablaAcumConf, compRef }) {
+  const puedeSancionar = usePuedeAca()("tarjetas");
 
   const opciones = [
     ...categorias.map(c => ({ id: c.docId, label: c.nombre, tipo: "cat" })),
@@ -1289,6 +1276,9 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
   const [cargando,          setCargando]          = useState(false);
   const [modalSancion,      setModalSancion]      = useState(null); // null | "nueva" | index (editar)
   const [pendingDelSancion, setPendingDelSancion] = useState(null);
+  const [detalle,           setDetalle]           = useState(null); // fila del club que se mira
+  const ancho = useAncho();
+  const nombreCat = id => categorias.find(c => c.docId === id)?.nombre || "";
 
   const sel = opciones.find(o => o.id === selId);
 
@@ -1312,7 +1302,7 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
           getDocs(collection(catRef, "partidos")),
           getDoc(catRef),
         ]);
-        setPartidos(pSnap.docs.map(d => ({ docId: d.id, ...d.data() })));
+        setPartidos(pSnap.docs.map(d => ({ docId: d.id, catId: selId, ...d.data() })));
         setSanciones(catSnap.data()?.sanciones || []);
       } else if (sel.tipo === "general") {
         const catsSelIds = tablaConf.tablaGeneralCategorias || [];
@@ -1324,7 +1314,7 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
         const results = await Promise.all(
           catsSelIds.map(catId =>
             getDocs(collection(doc(collection(zonaRef, "categorias"), catId), "partidos"))
-              .then(snap => snap.docs.map(d => ({ docId: d.id, ...d.data() })))
+              .then(snap => snap.docs.map(d => ({ docId: d.id, catId, ...d.data() })))
           )
         );
         setPartidos(results.flat());
@@ -1343,7 +1333,7 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
               const zRef   = doc(collection(compRef, "zonas"), zId);
               const catRef = doc(collection(zRef, "categorias"), cat.docId);
               return getDocs(collection(catRef, "partidos"))
-                .then(snap => snap.docs.map(d => ({ docId: d.id, ...d.data() })))
+                .then(snap => snap.docs.map(d => ({ docId: d.id, catId: cat.docId, ...d.data() })))
                 .catch(() => []);
             })
           )
@@ -1363,6 +1353,8 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
   const tabla = useMemo(
     () => calcularTabla({ clubes, partidos, sanciones, pV, pE, criterios: zona.criteriosDesempate }),
     [partidos, sanciones, pV, pE, clubes, zona.criteriosDesempate]);
+  const wo = useMemo(() => descuentosWO(partidos, new Set(clubes.map(c => c.docId)), sel?.tipo === "cat" ? null : nombreCat),
+    [partidos, clubes, selId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function guardarSancion(san) {
     const nuevas = typeof modalSancion === "number"
@@ -1425,53 +1417,25 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
 
   return (
     <>
-      {/* Selector */}
-      {opciones.length > 1 && (
-        <Campo label="Ver tabla de">
-          <SelectAdmin value={selId} onChange={e => setSelId(e.target.value)}>
-            {opciones.map(o => (
-              <option key={o.id} value={o.id}>{o.label}</option>
-            ))}
-          </SelectAdmin>
-        </Campo>
-      )}
+      <ElegirTabla opciones={opciones} valor={selId} ancho={ancho}
+        onChange={id => { setSelId(id); setDetalle(null); setModalSancion(null); setPendingDelSancion(null); }} />
 
       {cargando ? <Spinner /> : (
         <>
           <SeccionLabel>{sel?.label || "Tabla"}</SeccionLabel>
-          <TablaPosicionesTablas tabla={tabla} colores={coloresDeZona(zona)} />
+          <TablaPosicionesTablas tabla={tabla} colores={coloresDeZona(zona)} ancho={ancho}
+            partidos={sel?.tipo === "cat" ? partidos : null}
+            fairPlay={criteriosDeZona(zona.criteriosDesempate).some(c => c.id === "fairPlay" && c.activo)}
+            onClub={setDetalle} />
 
-          {/* Sanciones */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
-            <SeccionLabel>Descuentos de puntos</SeccionLabel>
-            {puedeSancionar && <button onClick={() => setModalSancion("nueva")}
-              style={{ background: "none", border: "1px solid #fca5a5", borderRadius: 6, color: "#dc2626", cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "3px 8px" }}>
-              + Agregar
-            </button>}
-          </div>
-          {sanciones.length > 0 && (
-            <Card>
-              <div style={{ padding: "8px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
-                {sanciones.map((s, i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                    <span style={{ flex: 1 }}>
-                      <b>{s.clubNombre}</b> · <span style={{ color: "#dc2626", fontWeight: 700 }}>−{s.puntos} pts</span>
-                      {s.motivo && <span style={{ color: "#6b7280" }}> · {s.motivo}</span>}
-                    </span>
-                    {puedeSancionar && <>
-                    <button onClick={() => setModalSancion(i)}
-                      style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 13 }}>✏️</button>
-                    <button onClick={() => setPendingDelSancion(i)}
-                      style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 14 }}>✕</button>
-                    </>}
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
+          <ListaDescuentos sanciones={sanciones} wo={wo} clubes={clubes} puedeSancionar={puedeSancionar}
+            onAgregar={() => setModalSancion("nueva")} onEditar={setModalSancion} onBorrar={setPendingDelSancion} />
         </>
       )}
-
+      {detalle && (
+        <DetalleClubModal fila={detalle} posicion={tabla.findIndex(r => r.docId === detalle.docId) + 1}
+          partidos={partidos} sanciones={sanciones} wo={wo} nombreCat={nombreCat} ancho={ancho} onClose={() => setDetalle(null)} />
+      )}
       {modalSancion !== null && (
         <SancionModal
           clubes={clubes}
@@ -1486,55 +1450,6 @@ function TabTablas({ zonaRef, zona, grupos, clubes, categorias, tablaConf, setTa
           mensaje={`Eliminás la sanción de ${sanciones[pendingDelSancion]?.puntos} pts a ${sanciones[pendingDelSancion]?.clubNombre}.`}
           onConfirmar={eliminarSancion} onCancelar={() => setPendingDelSancion(null)} />
       )}
-    </>
-  );
-}
-
-// ── Tabla de posiciones ────────────────────────────────────────────────────────
-function TablaPosicionesTablas({ tabla, colores }) {
-  const cols = "20px 1fr 36px 28px 24px 24px 24px 32px";
-  return (
-    <>
-    <Card>
-      <div style={{ display: "grid", gridTemplateColumns: cols, padding: "8px 12px", background: "#dcfce7", gap: 2 }}>
-        {["#", "Club", "Pts", "PJ", "G", "E", "P", "DG"].map(h => (
-          <span key={h} style={{ fontSize: 10, color: "#166534", fontWeight: 700, textAlign: h !== "Club" ? "center" : "left" }}>{h}</span>
-        ))}
-      </div>
-      {tabla.length === 0
-        ? <div style={{ padding: 16, fontSize: 13, color: "#9ca3af", textAlign: "center" }}>Sin resultados aún</div>
-        : tabla.map((r, i) => {
-            const dg = r.gf - r.gc;
-            return (
-              <div key={r.docId} style={{ display: "grid", gridTemplateColumns: cols, padding: "9px 12px", borderTop: "1px solid #f0fdf4", gap: 2, alignItems: "center", background: colorDeFila(i, colores)?.fondo || "#fff", boxShadow: colorDeFila(i, colores) ? `inset 4px 0 0 ${colorDeFila(i, colores).barra}` : undefined }}>
-                <span style={{ fontSize: 11, color: "#9ca3af" }}>{i + 1}</span>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                  <LogoClub club={r} size={20} />
-                  <span style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.nombre}</span>
-                </div>
-                <Cel b center>
-                  {r.pts}{r.descuento > 0 && <span style={{ fontSize: 9, color: "#dc2626" }}> −{r.descuento}</span>}
-                </Cel>
-                <Cel center>{r.pj}</Cel>
-                <Cel center>{r.g}</Cel>
-                <Cel center>{r.e}</Cel>
-                <Cel center>{r.p}</Cel>
-                <Cel b center color={dg > 0 ? "#15803d" : dg < 0 ? "#dc2626" : "#374151"}>{dg > 0 ? "+" : ""}{dg}</Cel>
-              </div>
-            );
-          })
-      }
-    </Card>
-    {leyendaColores(colores).length > 0 && (
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", padding: "6px 4px 0" }}>
-        {leyendaColores(colores).map(it => (
-          <span key={it.texto} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: "#4b5563" }}>
-            <span style={{ width: 12, height: 12, borderRadius: 3, background: it.fondo, boxShadow: `inset 3px 0 0 ${it.barra}`, border: "1px solid #e5e7eb" }} />
-            {it.texto}
-          </span>
-        ))}
-      </div>
-    )}
     </>
   );
 }

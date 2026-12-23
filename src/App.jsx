@@ -475,12 +475,12 @@ function Ultimos({ lista }) {
 }
 
 // Lista de partidos de una fecha (para "Última fecha jugada" y "Próxima fecha")
-function FechaResumen({ titulo, jornada, partidos, lista }) {
+function FechaResumen({ titulo, jornada, partidos, lista, centrado }) {
   const dia = diaDeFecha(partidos.filter(p => !p.esLibre));
   const club = id => lista.find(c => c.docId === id);
   return (
     <Card style={{ flex: 1, minWidth: 0 }}>
-      <div style={{ padding: "10px 14px 8px", borderBottom: "1px solid #f0fdf4" }}>
+      <div style={{ padding: "10px 14px 8px", borderBottom: "1px solid #f0fdf4", textAlign: centrado ? "center" : "left" }}>
         <div style={{ fontSize: 10, fontWeight: 700, color: "#15803d", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 2 }}>{titulo}</div>
         <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Fecha {jornada}{dia ? ` · ${diaCorto(dia)}` : ""}</div>
       </div>
@@ -538,18 +538,21 @@ function TablaCelu({ tabla, colores, onVerEquipo }) {
     window.addEventListener("resize", medir);
     return () => window.removeEventListener("resize", medir);
   }, [tabla]);
-  const nums = ["Pts", "PJ", "G", "E", "P", "GF", "GC", "DG"];
-  const medida = { Pts: 40, PJ: 30, DG: 36 };
-  const grid = `150px ${nums.map(n => (medida[n] || 30) + "px").join(" ")} 6px`;
+  // Pts..DG entran en la pantalla (como antes) y GF y GC quedan a la derecha, para deslizar
+  const nums = ["Pts", "PJ", "G", "E", "P", "DG", "GF", "GC"];
+  const medida = { Pts: 32, PJ: 26, DG: 32, GF: 32, GC: 32 };
+  const anchoNums = nums.reduce((s, n) => s + (medida[n] || 22), 0);
+  const ocultas = medida.GF + medida.GC + 8;
+  const grid = `minmax(140px, 1fr) ${nums.map(n => (medida[n] || 22) + "px").join(" ")} 8px`;
   const fijo = (bg, extra = {}) => ({ position: "sticky", left: 0, zIndex: 1, background: bg, ...extra,
     boxShadow: [extra.boxShadow, corrido ? "6px 0 6px -4px rgba(0,0,0,0.15)" : null].filter(Boolean).join(", ") || undefined });
   return (
     <Card style={{ position: "relative" }}>
       <div ref={caja} className="tabs-scroll" onScroll={e => { const el = e.currentTarget; setCorrido(el.scrollLeft > 2); setHayMas(el.scrollWidth - el.clientWidth - el.scrollLeft > 2); }}
         style={{ overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none" }}>
-        <div style={{ minWidth: "100%", width: "max-content" }}>
+        <div style={{ width: `calc(100% + ${ocultas}px)`, minWidth: 140 + anchoNums + 8 }}>
           <div style={{ display: "grid", gridTemplateColumns: grid, background: "#dcfce7", alignItems: "center" }}>
-            <span style={{ ...fijo("#dcfce7"), padding: "9px 0 9px 14px", fontSize: 10, color: "#166534", fontWeight: 700 }}>#&nbsp;&nbsp;&nbsp;Club</span>
+            <span style={{ ...fijo("#dcfce7"), padding: "9px 0 9px 12px", fontSize: 10, color: "#166534", fontWeight: 700 }}>#&nbsp;&nbsp;&nbsp;Club</span>
             {nums.map(h => <span key={h} style={{ fontSize: 10, color: "#166534", fontWeight: 700, textAlign: "center" }}>{h}</span>)}
             <span />
           </div>
@@ -560,7 +563,7 @@ function TablaCelu({ tabla, colores, onVerEquipo }) {
             return (
               <div key={club.docId} onClick={onVerEquipo ? () => onVerEquipo(club) : undefined}
                 style={{ display: "grid", gridTemplateColumns: grid, borderTop: "1px solid #f0fdf4", alignItems: "center", background: bg, cursor: onVerEquipo ? "pointer" : "default" }}>
-                <div style={{ ...fijo(bg, { boxShadow: color ? `inset 4px 0 0 ${color.barra}` : undefined }), display: "flex", alignItems: "center", gap: 7, padding: "10px 6px 10px 14px", minWidth: 0, overflow: "hidden" }}>
+                <div style={{ ...fijo(bg, { boxShadow: color ? `inset 4px 0 0 ${color.barra}` : undefined }), display: "flex", alignItems: "center", gap: 6, padding: "10px 4px 10px 12px", minWidth: 0, overflow: "hidden" }}>
                   <span style={{ fontSize: 12, color: "#9ca3af", width: 14, flexShrink: 0 }}>{i + 1}</span>
                   <Escudo club={club} size={22} />
                   <span style={{ fontWeight: 600, fontSize: 12, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{club.nombre}</span>
@@ -570,16 +573,16 @@ function TablaCelu({ tabla, colores, onVerEquipo }) {
                 {celda(club.g)}
                 {celda(club.e)}
                 {celda(club.p)}
+                {celda(`${club.dg > 0 ? "+" : ""}${club.dg}`, { fontWeight: 700, color: club.dg > 0 ? "#15803d" : club.dg < 0 ? "#dc2626" : "#374151" })}
                 {celda(club.gf)}
                 {celda(club.gc)}
-                {celda(`${club.dg > 0 ? "+" : ""}${club.dg}`, { fontWeight: 700, color: club.dg > 0 ? "#15803d" : club.dg < 0 ? "#dc2626" : "#374151" })}
                 <span />
               </div>
             );
           })}
         </div>
       </div>
-      {hayMas && <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 18, pointerEvents: "none", background: "linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,0.9))" }} />}
+      {hayMas && <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 8, pointerEvents: "none", background: "linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,0.9))" }} />}
     </Card>
   );
 }
@@ -674,9 +677,9 @@ function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores
         </div>
       )}
       {!esResumen && (ultima || proxima) && (
-        <div style={{ marginTop: 12, display: "flex", flexDirection: ancho ? "row" : "column", gap: 12, alignItems: "flex-start" }}>
-          {ultima && <FechaResumen titulo="Última fecha jugada" {...ultima} lista={lista} />}
-          {proxima && <FechaResumen titulo="Próxima fecha" {...proxima} lista={lista} />}
+        <div style={{ marginTop: 12, display: "flex", flexDirection: ancho ? "row" : "column", gap: 12, alignItems: ancho ? "flex-start" : "stretch" }}>
+          {ultima && <FechaResumen titulo="Última fecha jugada" {...ultima} lista={lista} centrado={!ancho} />}
+          {proxima && <FechaResumen titulo="Próxima fecha" {...proxima} lista={lista} centrado={!ancho} />}
         </div>
       )}
     </>

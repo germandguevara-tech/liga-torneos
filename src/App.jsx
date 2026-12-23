@@ -1,9 +1,9 @@
-import { useState, useEffect, useMemo, createContext, useContext } from "react";
+import { useState, useEffect, useMemo, useRef, createContext, useContext } from "react";
 import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
 import { leerPartidosCategoria } from "./partidosResumen";
 import { aplicarCabecera } from "./ligaActual";
-import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores } from "./utils/tablaPosiciones";
+import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores, criteriosDeZona } from "./utils/tablaPosiciones";
 
 
 // Liga que muestra la app: la fija main.jsx antes de mostrarla, según el dominio (ver ligaActual.js)
@@ -42,7 +42,7 @@ function useAncho() {
   return ancho;
 }
 // Pestañas que ya tienen su versión para la computadora, con su ancho
-const ANCHO_PESTANA = { Fixture: 820 };
+const ANCHO_PESTANA = { Fixture: 820, Posiciones: 820, Tablas: 820 };
 // Fecha que se muestra al entrar: la primera con partidos por jugar (sin contar los
 // postergados o reprogramados, que quedan colgados); si están todas jugadas, la última
 function fechaActual(partidos, jornadas) {
@@ -357,9 +357,10 @@ function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack }) {
     return <VistaJugador jugador={jugadorSel} partidos={partidos || []} clubes={clubes} onBack={() => setJugadorSel(null)} />;
   }
 
-  const partidosEquipo = (partidos || [])
-    .filter(p => p.jugado && !p.esLibre && (p.localId === club.docId || p.visitanteId === club.docId))
-    .sort((a, b) => (a.jornada || 0) - (b.jornada || 0));
+  // Todos sus partidos (jugados y por jugar) y las fechas en que quedó libre
+  const libres = [...new Map((partidos || []).filter(p => p.esLibre && p.localId === club.docId).map(p => [p.jornada, { ...p, libre: true }])).values()];
+  const partidosEquipo = [...partidosDelClub(partidos || [], club.docId), ...libres]
+    .sort((a, b) => (a.jornada ?? 0) - (b.jornada ?? 0) || (a.libre ? 1 : 0) - (b.libre ? 1 : 0));
 
   return (
     <div>
@@ -374,32 +375,39 @@ function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack }) {
         {/* Partidos jugados */}
         {partidosEquipo.length > 0 && (
           <>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.5 }}>Partidos jugados</div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.5 }}>Partidos</div>
             <Card>
               {partidosEquipo.map((p, i) => {
-                const esLocal = p.localId === club.docId;
-                const rivalId = esLocal ? p.visitanteId : p.localId;
+                const fechaTxt = (
+                  <span style={{ width: 58, flexShrink: 0, fontSize: 11, color: "#6b7280" }}>
+                    Fecha {p.jornada}{p.fecha ? <span style={{ display: "block", fontSize: 10 }}>{diaCorto(p.fecha)}</span> : null}
+                  </span>
+                );
+                if (p.libre) return (
+                  <div key={"libre" + p.jornada} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: i > 0 ? "1px solid #f0fdf4" : "none", color: "#9ca3af" }}>
+                    {fechaTxt}<span style={{ flex: 1, fontSize: 12, fontStyle: "italic" }}>Libre</span>
+                  </div>
+                );
+                const rivalId = p.esLocal ? p.visitanteId : p.localId;
                 const rival = (clubes || []).find(c => c.docId === rivalId);
-                const propios = esLocal ? p.golesLocal : p.golesVisitante;
-                const ajenos  = esLocal ? p.golesVisitante : p.golesLocal;
-                const res = propios > ajenos ? "G" : propios < ajenos ? "P" : "E";
-                const resStyle = res === "G"
-                  ? { background: "#dcfce7", color: "#166534" }
-                  : res === "P"
-                  ? { background: "#fee2e2", color: "#dc2626" }
-                  : { background: "#f3f4f6", color: "#374151" };
+                const resStyle = { G: { background: COLOR_RES.G, color: "#fff" }, P: { background: COLOR_RES.P, color: "#fff" }, E: { background: COLOR_RES.E, color: "#fff" } }[p.resultado];
                 return (
                   <div key={p.docId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: i > 0 ? "1px solid #f0fdf4" : "none" }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 6, padding: "2px 7px", flexShrink: 0, ...resStyle }}>{res}</span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        vs {rival?.nombre || "—"}
-                      </div>
-                      {p.jornada != null && <div style={{ fontSize: 11, color: "#6b7280" }}>Fecha {p.jornada}</div>}
+                    {fechaTxt}
+                    <div style={{ flex: 1, minWidth: 0, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <span title={p.esLocal ? "Local" : "Visitante"} style={{ display: "inline-block", width: 18, textAlign: "center", fontSize: 10, fontWeight: 800, borderRadius: 4, padding: "1px 0", marginRight: 6, background: p.esLocal ? "#dcfce7" : "#f3f4f6", color: p.esLocal ? "#15803d" : "#6b7280" }}>{p.esLocal ? "L" : "V"}</span>
+                      <b style={{ fontWeight: 600, color: "#111827" }}>{rival?.nombre || (p.esLocal ? p.visitanteNombre : p.localNombre) || "—"}</b>
+                      {p.esInterzonal && <span style={{ fontSize: 10, color: "#6d28d9", fontWeight: 700 }}> · Interzonal</span>}
+                      {p.wo && <span style={{ fontSize: 10, color: "#b45309", fontWeight: 700 }}> · W.O.</span>}
                     </div>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", background: "#f0fdf4", padding: "3px 9px", borderRadius: 7, flexShrink: 0 }}>
-                      {propios} - {ajenos}
-                    </span>
+                    {p.resultado ? (
+                      <>
+                        <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", minWidth: 34, textAlign: "center" }}>{p.propios ?? 0}-{p.ajenos ?? 0}</span>
+                        <span style={{ width: 22, height: 22, borderRadius: 6, fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, ...resStyle }}>{p.resultado}</span>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: 11, color: "#9ca3af", flexShrink: 0 }}>{cambioDeDia(p) || "Por jugar"}</span>
+                    )}
                   </div>
                 );
               })}
@@ -434,95 +442,239 @@ function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack }) {
 }
 
 // ── Tabs de contenido ─────────────────────────────────────────────────────────
-// todos: clubes de toda la competencia, para nombrar al rival de un interzonal
-function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores, onVerEquipo, esResumen, todos }) {
-  const tabla = useMemo(() => calcularTabla({ clubes, partidos, sanciones, pV, pE, criterios }), [clubes, partidos, sanciones, pV, pE, criterios]);
-  const cols  = "20px 1fr 36px 28px 24px 24px 24px 32px";
+// Partidos de un club, por fecha. resultado: "G" | "E" | "P" | null (sin jugar)
+function partidosDelClub(partidos, clubId) {
+  return partidos
+    .filter(p => !p.esLibre && (p.localId === clubId || p.visitanteId === clubId))
+    .map(p => {
+      const esLocal = p.localId === clubId;
+      const propios = esLocal ? p.golesLocal : p.golesVisitante, ajenos = esLocal ? p.golesVisitante : p.golesLocal;
+      let resultado = null;
+      if (p.jugado) resultado = p.perdidoAmbos ? "P" : (propios ?? 0) > (ajenos ?? 0) ? "G" : (propios ?? 0) === (ajenos ?? 0) ? "E" : "P";
+      return { ...p, esLocal, propios, ajenos, resultado };
+    })
+    .sort((a, b) => (a.jornada ?? 0) - (b.jornada ?? 0) || (a.fecha || "").localeCompare(b.fecha || ""));
+}
+const COLOR_RES = { G: "#16a34a", E: "#9ca3af", P: "#dc2626" };
+const TITULO_RES = { G: "Ganó", E: "Empató", P: "Perdió" };
 
-  const ultimaFecha = useMemo(() => {
-    const jugados = partidos.filter(p => !p.esLibre && p.jugado);
-    if (jugados.length === 0) return null;
-    const maxJornada = Math.max(...jugados.map(p => p.jornada));
-    const fps = partidos
-      .filter(p => !p.esLibre && p.jornada === maxJornada)
-      .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
-    return { jornada: maxJornada, partidos: fps };
+// Últimos 5 resultados (el último a la derecha)
+function Ultimos({ lista }) {
+  const ult = lista.filter(p => p.resultado).slice(-5);
+  return (
+    <span style={{ display: "inline-flex", gap: 3, justifyContent: "center" }}>
+      {ult.map(p => (
+        <span key={p.docId} title={`Fecha ${p.jornada}: ${TITULO_RES[p.resultado]} ${p.propios ?? 0}-${p.ajenos ?? 0}`}
+          style={{ width: 9, height: 9, borderRadius: "50%", background: COLOR_RES[p.resultado] }} />
+      ))}
+      {ult.length === 0 && <span style={{ fontSize: 10, color: "#d1d5db" }}>—</span>}
+    </span>
+  );
+}
+
+// Lista de partidos de una fecha (para "Última fecha jugada" y "Próxima fecha")
+function FechaResumen({ titulo, jornada, partidos, lista }) {
+  const dia = diaDeFecha(partidos.filter(p => !p.esLibre));
+  const club = id => lista.find(c => c.docId === id);
+  return (
+    <Card style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ padding: "10px 14px 8px", borderBottom: "1px solid #f0fdf4" }}>
+        <div style={{ fontSize: 10, fontWeight: 700, color: "#15803d", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 2 }}>{titulo}</div>
+        <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Fecha {jornada}{dia ? ` · ${diaCorto(dia)}` : ""}</div>
+      </div>
+      {partidos.filter(p => !p.esLibre).map(p => {
+        const local = club(p.localId) || (p.localNombre ? { nombre: p.localNombre } : null);
+        const visitante = club(p.visitanteId) || (p.visitanteNombre ? { nombre: p.visitanteNombre } : null);
+        if (!local || !visitante) return null;
+        const otroDia = !p.jugado && p.fecha && p.fecha !== dia && !cambioDeDia(p);
+        return (
+          <div key={p.docId} style={{ display: "flex", alignItems: "center", padding: "9px 14px", borderTop: "1px solid #f9fafb", gap: 8 }}>
+            <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end", overflow: "hidden", minWidth: 0 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: "#111827", textAlign: "right", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{local.nombre}</span>
+              <Escudo club={local} size={20} />
+            </div>
+            <div style={{ flexShrink: 0, minWidth: 76, textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+              {p.jugado
+                ? p.perdidoAmbos
+                  ? <span style={{ fontSize: 12, fontWeight: 700, color: "#dc2626", background: "#fef2f2", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>W - W</span>
+                  : <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", background: "#f0fdf4", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>{p.golesLocal} - {p.golesVisitante}</span>
+                : cambioDeDia(p) ? <span style={estiloCambioDia}>{cambioDeDia(p)}</span>
+                : <span style={{ fontSize: 12, color: "#6b7280", background: "#f9fafb", padding: "3px 10px", borderRadius: 8 }}>vs</span>
+              }
+              {p.jugado && p.wo && <span style={{ fontSize: 9, fontWeight: 700, color: "#b45309" }}>W.O.</span>}
+              {otroDia && <span style={{ fontSize: 10, color: "#6b7280" }}>{diaCorto(p.fecha)}</span>}
+              {p.esInterzonal && <span style={{ fontSize: 9, fontWeight: 700, color: "#6d28d9" }}>Interzonal</span>}
+            </div>
+            <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", minWidth: 0 }}>
+              <Escudo club={visitante} size={20} />
+              <span style={{ fontSize: 12, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{visitante.nombre}</span>
+            </div>
+          </div>
+        );
+      })}
+      {partidos.filter(p => p.esLibre).map(p => (
+        <div key={p.docId} style={{ padding: "8px 14px", borderTop: "1px solid #f9fafb", fontSize: 12, color: "#6b7280", textAlign: "center" }}>
+          <span style={{ fontSize: 10, fontWeight: 700, color: "#854d0e", background: "#fef9c3", border: "1px solid #fde047", padding: "1px 8px", borderRadius: 20, marginRight: 6 }}>LIBRE</span>
+          {club(p.localId)?.nombre || p.localNombre}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+// Tabla en el celular: el club queda fijo a la izquierda y los números se deslizan
+// (sin barra de desplazamiento). Una sombra al lado del club avisa que hay más columnas.
+function TablaCelu({ tabla, colores, onVerEquipo }) {
+  const [corrido, setCorrido] = useState(false);
+  const [hayMas, setHayMas] = useState(false);
+  const caja = useRef(null);
+  useEffect(() => {
+    const el = caja.current;
+    if (!el) return;
+    const medir = () => setHayMas(el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
+    medir();
+    window.addEventListener("resize", medir);
+    return () => window.removeEventListener("resize", medir);
+  }, [tabla]);
+  const nums = ["Pts", "PJ", "G", "E", "P", "GF", "GC", "DG"];
+  const medida = { Pts: 40, PJ: 30, DG: 36 };
+  const grid = `150px ${nums.map(n => (medida[n] || 30) + "px").join(" ")} 6px`;
+  const fijo = (bg, extra = {}) => ({ position: "sticky", left: 0, zIndex: 1, background: bg, ...extra,
+    boxShadow: [extra.boxShadow, corrido ? "6px 0 6px -4px rgba(0,0,0,0.15)" : null].filter(Boolean).join(", ") || undefined });
+  return (
+    <Card style={{ position: "relative" }}>
+      <div ref={caja} className="tabs-scroll" onScroll={e => { const el = e.currentTarget; setCorrido(el.scrollLeft > 2); setHayMas(el.scrollWidth - el.clientWidth - el.scrollLeft > 2); }}
+        style={{ overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none" }}>
+        <div style={{ minWidth: "100%", width: "max-content" }}>
+          <div style={{ display: "grid", gridTemplateColumns: grid, background: "#dcfce7", alignItems: "center" }}>
+            <span style={{ ...fijo("#dcfce7"), padding: "9px 0 9px 14px", fontSize: 10, color: "#166534", fontWeight: 700 }}>#&nbsp;&nbsp;&nbsp;Club</span>
+            {nums.map(h => <span key={h} style={{ fontSize: 10, color: "#166534", fontWeight: 700, textAlign: "center" }}>{h}</span>)}
+            <span />
+          </div>
+          {tabla.map((club, i) => {
+            const color = colorDeFila(i, colores);
+            const bg = color?.fondo || "#fff";
+            const celda = (txt, extra = {}) => <span style={{ fontSize: 12, textAlign: "center", color: "#374151", ...extra }}>{txt}</span>;
+            return (
+              <div key={club.docId} onClick={onVerEquipo ? () => onVerEquipo(club) : undefined}
+                style={{ display: "grid", gridTemplateColumns: grid, borderTop: "1px solid #f0fdf4", alignItems: "center", background: bg, cursor: onVerEquipo ? "pointer" : "default" }}>
+                <div style={{ ...fijo(bg, { boxShadow: color ? `inset 4px 0 0 ${color.barra}` : undefined }), display: "flex", alignItems: "center", gap: 7, padding: "10px 6px 10px 14px", minWidth: 0, overflow: "hidden" }}>
+                  <span style={{ fontSize: 12, color: "#9ca3af", width: 14, flexShrink: 0 }}>{i + 1}</span>
+                  <Escudo club={club} size={22} />
+                  <span style={{ fontWeight: 600, fontSize: 12, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{club.nombre}</span>
+                </div>
+                {celda(<>{club.pts}{club.descuento > 0 && <span style={{ fontSize: 9, color: "#dc2626" }}> −{club.descuento}</span>}</>, { fontWeight: 700, color: "#111827" })}
+                {celda(club.pj)}
+                {celda(club.g)}
+                {celda(club.e)}
+                {celda(club.p)}
+                {celda(club.gf)}
+                {celda(club.gc)}
+                {celda(`${club.dg > 0 ? "+" : ""}${club.dg}`, { fontWeight: 700, color: club.dg > 0 ? "#15803d" : club.dg < 0 ? "#dc2626" : "#374151" })}
+                <span />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {hayMas && <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 18, pointerEvents: "none", background: "linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,0.9))" }} />}
+    </Card>
+  );
+}
+
+// todos: clubes de toda la competencia, para nombrar al rival de un interzonal
+function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores, onVerEquipo, esResumen, todos, ancho }) {
+  const tabla = useMemo(() => calcularTabla({ clubes, partidos, sanciones, pV, pE, criterios }), [clubes, partidos, sanciones, pV, pE, criterios]);
+  const conFP = criteriosDeZona(criterios).some(c => c.id === "fairPlay" && c.activo);
+  const conUltimos = ancho && !esResumen;
+  const cols = ancho
+    ? ["#", "Club", "Pts", "PJ", "G", "E", "P", "GF", "GC", "DG", ...(conFP ? ["FP"] : []), ...(conUltimos ? ["Últimos"] : [])]
+    : ["#", "Club", "Pts", "PJ", "G", "E", "P", "DG"];
+  const medida = { "#": ancho ? "26px" : "20px", Club: "minmax(0,1fr)", Pts: ancho ? "52px" : "36px", PJ: ancho ? "40px" : "28px", Últimos: "84px", FP: "38px" };
+  const grid = cols.map(c => medida[c] || (ancho ? "40px" : "24px")).join(" ");
+  const titulos = { PJ: "Partidos jugados", G: "Ganados", E: "Empatados", P: "Perdidos", GF: "Goles a favor", GC: "Goles en contra", DG: "Diferencia de gol", FP: "Fair Play: amarilla 1, azul 2, roja 3 (menos es mejor)", Últimos: "Últimos 5 partidos (el último a la derecha)" };
+  const lista = todos?.length ? todos : clubes;
+
+  // Última fecha con algún partido jugado y la próxima con partidos por jugar
+  const { ultima, proxima } = useMemo(() => {
+    const reales = partidos.filter(p => !p.esLibre);
+    const jugados = reales.filter(p => p.jugado);
+    if (reales.length === 0) return {};
+    const deFecha = j => partidos.filter(p => p.jornada === j).sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+    const maxJ = jugados.length ? Math.max(...jugados.map(p => p.jornada)) : null;
+    const pendientes = reales.filter(p => !p.jugado && !p.postergado && (maxJ == null || p.jornada > maxJ)).map(p => p.jornada);
+    const proxJ = pendientes.length ? Math.min(...pendientes) : null;
+    return {
+      ultima: maxJ != null ? { jornada: maxJ, partidos: deFecha(maxJ) } : null,
+      proxima: proxJ != null ? { jornada: proxJ, partidos: deFecha(proxJ) } : null,
+    };
   }, [partidos]);
+
+  // Descuentos de puntos: los cargados a mano y los W.O.
+  const descuentos = useMemo(() => {
+    const ids = new Set(clubes.map(c => c.docId));
+    const nombre = id => clubes.find(c => c.docId === id)?.nombre || "";
+    const manuales = (sanciones || []).filter(s => ids.has(s.clubId) && Number(s.puntos ?? s.pts) > 0)
+      .map(s => ({ clubId: s.clubId, nombre: nombre(s.clubId) || s.clubNombre, puntos: Number(s.puntos ?? s.pts), motivo: s.motivo || "" }));
+    const wo = esResumen ? [] : partidos.filter(p => p.jugado && !p.esLibre && (p.wo === "local" || p.wo === "visitante") && Number(p.woDescuento) > 0)
+      .map(p => {
+        const id = p.wo === "local" ? p.localId : p.visitanteId;
+        const rival = p.wo === "local" ? (lista.find(c => c.docId === p.visitanteId)?.nombre || p.visitanteNombre) : (lista.find(c => c.docId === p.localId)?.nombre || p.localNombre);
+        return { clubId: id, nombre: nombre(id), puntos: Number(p.woDescuento), motivo: `W.O. en la Fecha ${p.jornada} vs ${rival}` };
+      }).filter(d => ids.has(d.clubId));
+    return [...manuales, ...wo];
+  }, [clubes, sanciones, partidos, esResumen, lista]);
 
   if (clubes.length === 0) return <div style={{ textAlign: "center", padding: 24, color: "#9ca3af", fontSize: 13 }}>Sin clubes registrados</div>;
 
-  const fcRaw = ultimaFecha?.partidos.find(p => p.fecha)?.fecha;
-  const fcStr = fcRaw ? ` — ${fcRaw.split("-").reverse().join("/")}` : "";
-
+  const fs = ancho ? 13 : 12;
   return (
     <>
-      <Card>
-        <FilaHeader cols={cols}>
-          <Th>#</Th><Th>Club</Th>
-          {["Pts", "PJ", "G", "E", "P", "DG"].map(h => <Th key={h} center>{h}</Th>)}
-        </FilaHeader>
-        {tabla.map((club, i) => (
-          <FilaData key={club.docId} cols={cols} bg={colorDeFila(i, colores)?.fondo} barra={colorDeFila(i, colores)?.barra} onClick={onVerEquipo ? () => onVerEquipo(club) : undefined}>
-            <Td color="#9ca3af">{i + 1}</Td>
-            <div style={{ display: "flex", alignItems: "center", gap: 7, overflow: "hidden", minWidth: 0 }}>
-              <Escudo club={club} size={22} />
-              <span style={{ fontWeight: 600, fontSize: 12, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{club.nombre}</span>
+      {!ancho ? <TablaCelu tabla={tabla} colores={colores} onVerEquipo={onVerEquipo} /> : <Card>
+        <div style={{ display: "grid", gridTemplateColumns: grid, padding: ancho ? "10px 16px" : "9px 14px", background: "#dcfce7", gap: 2 }}>
+          {cols.map(h => (
+            <span key={h} title={titulos[h]} style={{ fontSize: ancho ? 11 : 10, color: "#166534", fontWeight: 700, textAlign: h === "Club" || h === "#" ? "left" : "center" }}>{h}</span>
+          ))}
+        </div>
+        {tabla.map((club, i) => {
+          const color = colorDeFila(i, colores);
+          const celda = (txt, extra = {}) => <span style={{ fontSize: fs, textAlign: "center", color: "#374151", ...extra }}>{txt}</span>;
+          return (
+            <div key={club.docId} onClick={onVerEquipo ? () => onVerEquipo(club) : undefined}
+              style={{ display: "grid", gridTemplateColumns: grid, padding: ancho ? "10px 16px" : "10px 14px", borderTop: "1px solid #f0fdf4", alignItems: "center", gap: 2,
+                background: color?.fondo || "#fff", boxShadow: color ? `inset 4px 0 0 ${color.barra}` : undefined, cursor: onVerEquipo ? "pointer" : "default" }}>
+              <span style={{ fontSize: fs, color: "#9ca3af" }}>{i + 1}</span>
+              <div style={{ display: "flex", alignItems: "center", gap: ancho ? 9 : 7, overflow: "hidden", minWidth: 0 }}>
+                <Escudo club={club} size={ancho ? 26 : 22} />
+                <span style={{ fontWeight: 600, fontSize: fs, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{club.nombre}</span>
+              </div>
+              {celda(<>{club.pts}{club.descuento > 0 && <span style={{ fontSize: 9, color: "#dc2626" }} title={`Se le descuentan ${club.descuento} pts`}> −{club.descuento}</span>}</>, { fontWeight: 700, color: "#111827" })}
+              {celda(club.pj)}
+              {celda(club.g)}
+              {celda(club.e)}
+              {celda(club.p)}
+              {ancho && celda(club.gf)}
+              {ancho && celda(club.gc)}
+              {celda(`${club.dg > 0 ? "+" : ""}${club.dg}`, { fontWeight: 700, color: club.dg > 0 ? "#15803d" : club.dg < 0 ? "#dc2626" : "#374151" })}
+              {ancho && conFP && celda(club.tarjetas || 0, { color: "#6b7280" })}
+              {conUltimos && <span style={{ textAlign: "center" }}><Ultimos lista={partidosDelClub(partidos, club.docId)} /></span>}
             </div>
-            <div style={{ textAlign: "center" }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: "#111827" }}>{club.pts}</span>
-              {club.descuento > 0 && <span style={{ fontSize: 9, color: "#dc2626" }}> −{club.descuento}</span>}
-            </div>
-            <Td center color="#374151">{club.pj}</Td>
-            <Td center color="#374151">{club.g}</Td>
-            <Td center color="#374151">{club.e}</Td>
-            <Td center color="#374151">{club.p}</Td>
-            <Td center bold color={club.dg > 0 ? "#15803d" : club.dg < 0 ? "#dc2626" : "#374151"}>
-              {club.dg > 0 ? "+" : ""}{club.dg}
-            </Td>
-          </FilaData>
-        ))}
-      </Card>
+          );
+        })}
+      </Card>}
       <LeyendaColores colores={colores} />
-      {ultimaFecha && !esResumen && (
-        <div style={{ marginTop: 12 }}>
-          <Card>
-            <div style={{ padding: "10px 14px 8px", borderBottom: "1px solid #f0fdf4" }}>
-              <div style={{ fontSize: 10, fontWeight: 700, color: "#15803d", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 2 }}>
-                Última fecha jugada
-              </div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>
-                Fecha {ultimaFecha.jornada}{fcStr}
-              </div>
-            </div>
-            {ultimaFecha.partidos.map(p => {
-              const lista     = todos?.length ? todos : clubes;
-              const local     = lista.find(c => c.docId === p.localId) || (p.localNombre ? { nombre: p.localNombre } : null);
-              const visitante = lista.find(c => c.docId === p.visitanteId) || (p.visitanteNombre ? { nombre: p.visitanteNombre } : null);
-              if (!local || !visitante) return null;
-              return (
-                <div key={p.docId} style={{ display: "flex", alignItems: "center", padding: "9px 14px", borderTop: "1px solid #f9fafb", gap: 8 }}>
-                  <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end", overflow: "hidden", minWidth: 0 }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "#111827", textAlign: "right", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{local.nombre}</span>
-                    <Escudo club={local} size={20} />
-                  </div>
-                  <div style={{ flexShrink: 0, minWidth: 76, textAlign: "center" }}>
-                    {p.jugado
-                      ? p.perdidoAmbos
-                        ? <span style={{ fontSize: 12, fontWeight: 700, color: "#dc2626", background: "#fef2f2", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>W - W</span>
-                        : <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", background: "#f0fdf4", padding: "3px 10px", borderRadius: 8, letterSpacing: 1 }}>{p.golesLocal} - {p.golesVisitante}</span>
-                      : cambioDeDia(p) ? <span style={estiloCambioDia}>{cambioDeDia(p)}</span>
-                      : <span style={{ fontSize: 11, fontWeight: 600, color: "#6b7280", background: "#f3f4f6", padding: "3px 10px", borderRadius: 8 }}>Pendiente</span>
-                    }
-                    {p.jugado && p.wo && <div style={{ fontSize: 9, fontWeight: 700, color: "#b45309", marginTop: 2 }}>W.O.</div>}
-                  </div>
-                  <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", minWidth: 0 }}>
-                    <Escudo club={visitante} size={20} />
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{visitante.nombre}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </Card>
+      {descuentos.length > 0 && (
+        <div style={{ marginTop: 10, fontSize: 11, color: "#6b7280", lineHeight: 1.6, padding: "0 4px" }}>
+          <b style={{ color: "#991b1b" }}>Descuentos de puntos:</b>{" "}
+          {descuentos.map((d, i) => (
+            <span key={i}>{i > 0 && " · "}{d.nombre} <b style={{ color: "#dc2626" }}>−{d.puntos}</b>{d.motivo ? ` (${d.motivo})` : ""}</span>
+          ))}
+        </div>
+      )}
+      {!esResumen && (ultima || proxima) && (
+        <div style={{ marginTop: 12, display: "flex", flexDirection: ancho ? "row" : "column", gap: 12, alignItems: "flex-start" }}>
+          {ultima && <FechaResumen titulo="Última fecha jugada" {...ultima} lista={lista} />}
+          {proxima && <FechaResumen titulo="Próxima fecha" {...proxima} lista={lista} />}
         </div>
       )}
     </>
@@ -1277,7 +1429,7 @@ function TabFixtureCopaClub({ zonaRef, grupos, clubes, categorias, onVerPartido,
 }
 
 // ── Tablas Copa Clubs: Categoría → Tabla por Grupo ────────────────────────────
-function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias }) {
+function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, ancho, todos }) {
   const mostrarGeneral = zona.tablaGeneralActiva && zona.tablaGeneralVisible;
   const opciones = [
     ...categorias.map(c => ({ id: c.docId, tipo: "cat", label: c.nombre })),
@@ -1326,18 +1478,24 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {opciones.length > 1 && (
+      {opciones.length > 1 && (ancho ? (
+        <Card style={{ padding: "10px 14px" }}>
+          <FilaBotones etiqueta="Categoría">
+            {opciones.map(o => <Chip key={o.id} activo={o.id === selId} onClick={() => setSelId(o.id)}>{o.label}</Chip>)}
+          </FilaBotones>
+        </Card>
+      ) : (
         <select value={selId} onChange={e => setSelId(e.target.value)} style={selStyle}>
           {opciones.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
-      )}
+      ))}
       {cargando ? <Spinner /> : grupos.map(grupo => {
         const grupoClubs    = (grupo.clubes || []).map(id => clubes.find(c => c.docId === id)).filter(Boolean);
         const grupoPartidos = partidos.filter(p => p.grupoId === grupo.id);
         return (
           <div key={grupo.id}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 8 }}>{grupo.nombre}</div>
-            <TabPosiciones clubes={grupoClubs} partidos={grupoPartidos} sanciones={sanciones} pV={pVActivo} pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} colores={coloresDeZona(zona)} esResumen={selId === "__general__"} />
+            <TabPosiciones clubes={grupoClubs} partidos={grupoPartidos} sanciones={sanciones} pV={pVActivo} pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} colores={coloresDeZona(zona)} esResumen={selId === "__general__"} ancho={ancho} todos={todos} />
           </div>
         );
       })}
@@ -1497,7 +1655,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
       <VistaEquipo
         club={clubSel} ligaId={liga.docId}
         catId={esResumen ? null : catSel}
-        partidos={partidos} clubes={clubes}
+        partidos={partidos} clubes={clubesTodos.length ? clubesTodos : clubes}
         onBack={() => setClubSel(null)}
       />
     );
@@ -1592,6 +1750,8 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
             grupos={zona.grupos || []}
             clubes={clubes}
             categorias={categorias}
+            ancho={ancho}
+            todos={clubesTodos}
           />
         )}
         {(esCopaClub || esElimClub) && tab === "Play Off" && (
@@ -1604,7 +1764,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
           <>
             {tab === "Posiciones" && (
               <TabPosiciones
-                clubes={clubes} todos={clubesTodos} partidos={partidos} sanciones={sanciones} pV={pV}
+                clubes={clubes} todos={clubesTodos} partidos={partidos} sanciones={sanciones} pV={pV} ancho={ancho}
                 pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} colores={coloresDeZona(zona)}
                 onVerEquipo={catSel !== "__general__" ? setClubSel : undefined}
                 esResumen={esResumen}

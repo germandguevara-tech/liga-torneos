@@ -3,6 +3,7 @@ import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc, setDoc } from "
 import { Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { usePuedeAca } from "../permisos";
 import { useAncho } from "./TablasZona";
+import { GolesModal } from "./GolesModal";
 import {
   puntosPierna, resultadoCruce, tieneResultado, textoOrigen, clubDeOrigen, aplicarOrigenes,
   quienesDependen, nombreCruce, cargarTablasGrupos, textoDia, armarLlave,
@@ -84,7 +85,7 @@ export function TabPlayOff({ zonaRef, tipoZona, grupos, clubes, categorias, tipo
           {catSelId && (
             <GestorCopas key={catSelId} zonaRef={zonaRef} clubes={clubes} grupos={conGrupos} tablasArgs={tablasCat}
               copasRef={collection(doc(collection(zonaRef, "playoffCategorias"), catSelId), "copas")}
-              modo={{ esModoClub: false }} />
+              modo={{ esModoClub: false, catId: catSelId }} />
           )}
         </>
       ))}
@@ -184,7 +185,7 @@ function CopaPlayOff({ copa, copaDocRef, zonaRef, clubes, categorias, grupos, ta
     if (puedeArmar) updateDoc(copaDocRef, { vista: v });
   }
   const buscar = (s) => s && ramas.find(r => r.docId === s.ramaId)?.partidos?.find(p => p.id === s.partidoId);
-  const ctx = { ...modo, grupos, tablasGrupo };
+  const ctx = { ...modo, grupos, tablasGrupo, ligaId: zonaRef.path.split("/")[1] };
 
   // Completa los cruces predefinidos (ganadores, puestos de grupo) y guarda lo que cambió.
   async function aplicar(lista) {
@@ -337,6 +338,10 @@ function CopaPlayOff({ copa, copaDocRef, zonaRef, clubes, categorias, grupos, ta
       {buscar(resLlave) && (
         <ModalResultado partido={buscar(resLlave)} pierna={resLlave.pierna} clubes={clubes} categorias={categorias} ctx={ctx}
           onCerrar={() => setResLlave(null)}
+          onGuardarSinCerrar={async nuevo => {
+            const rama = ramas.find(r => r.docId === resLlave.ramaId);
+            await guardarPartidos(rama.docId, rama.partidos.map(x => x.id === nuevo.id ? nuevo : x));
+          }}
           onGuardar={async nuevo => {
             const rama = ramas.find(r => r.docId === resLlave.ramaId);
             await guardarPartidos(rama.docId, rama.partidos.map(x => x.id === nuevo.id ? nuevo : x));
@@ -449,6 +454,7 @@ function RamaPlayOff({ rama, ramas, ctx, clubes, categorias, grupos, tablasGrupo
       {pResultado && (
         <ModalResultado partido={pResultado} pierna={modalResultado.pierna} clubes={clubes} categorias={categorias} ctx={ctx}
           onCerrar={() => setModalResultado(null)}
+          onGuardarSinCerrar={nuevo => onGuardarPartidos(partidos.map(x => x.id === nuevo.id ? nuevo : x))}
           onGuardar={async nuevo => {
             await onGuardarPartidos(partidos.map(x => x.id === nuevo.id ? nuevo : x));
             setModalResultado(null);
@@ -923,7 +929,7 @@ function ModalCruce({ inicial, rama, ramas, clubes, grupos, tablasGrupo, ctx, on
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Resultado de una pierna. En modo Club se carga por categoría.
-function ModalResultado({ partido, pierna, clubes, categorias, ctx, onGuardar, onCerrar }) {
+function ModalResultado({ partido, pierna, clubes, categorias, ctx, onGuardar, onGuardarSinCerrar, onCerrar }) {
   const vuelta = pierna === "vuelta";
   const sufijo = vuelta ? "Vuelta" : "";
   const jugadoInicial = !!(vuelta ? partido.jugadoVuelta : partido.jugado);
@@ -948,7 +954,28 @@ function ModalResultado({ partido, pierna, clubes, categorias, ctx, onGuardar, o
     } };
   });
   const [guardando, setGuardando] = useState(false);
+  const [golesDe, setGolesDe] = useState(null); // categoría (o "unica") cuya ventana de goles y tarjetas está abierta
   const set = (id, k, v) => setFilas(prev => ({ ...prev, [id]: { ...prev[id], [k]: v } }));
+  const claveCat = vuelta ? "catResultadosVuelta" : "catResultados";
+
+  // Goles, tarjetas y refuerzos guardados de una categoría (o del partido en modo Categoría)
+  function extrasDe(id) {
+    if (ctx.esModoClub) {
+      const r = partido[claveCat]?.[id];
+      return r ? { goles: r.goles || [], tarjetas: r.tarjetas || [], refuerzos: r.refuerzos || [], gL: r.golesLocal, gV: r.golesVisitante } : null;
+    }
+    if (!jugadoInicial) return null;
+    return { goles: partido["goles" + sufijo] || [], tarjetas: partido["tarjetas" + sufijo] || [], refuerzos: partido["refuerzos" + sufijo] || [],
+      gL: partido["golesLocal" + sufijo], gV: partido["golesVisitante" + sufijo] };
+  }
+
+  async function guardarExtras(id, extras) {
+    const p = { ...partido };
+    if (ctx.esModoClub) p[claveCat] = { ...(p[claveCat] || {}), [id]: { ...(p[claveCat]?.[id] || {}), ...extras } };
+    else Object.assign(p, { ["goles" + sufijo]: extras.goles, ["tarjetas" + sufijo]: extras.tarjetas, ["refuerzos" + sufijo]: extras.refuerzos });
+    await onGuardarSinCerrar(p);
+    setGolesDe(null);
+  }
 
   // Arma el partido con lo cargado en esta pierna
   function armar(jugado) {
@@ -970,7 +997,8 @@ function ModalResultado({ partido, pierna, clubes, categorias, ctx, onGuardar, o
         const r = filas[c.docId];
         if (r.gL === "" || r.gV === "") continue;
         const conPen = r.pen && r.pL !== "" && r.pV !== "";
-        catRes[c.docId] = { nombre: c.nombre, golesLocal: Number(r.gL), golesVisitante: Number(r.gV), tienePenales: conPen,
+        const ex = partido[claveCat]?.[c.docId];
+        catRes[c.docId] = { goles: ex?.goles || [], tarjetas: ex?.tarjetas || [], refuerzos: ex?.refuerzos || [], nombre: c.nombre, golesLocal: Number(r.gL), golesVisitante: Number(r.gV), tienePenales: conPen,
           penalesLocal: conPen ? Number(r.pL) : null, penalesVisitante: conPen ? Number(r.pV) : null };
       }
       const t = puntosPierna(catRes, ctx.pV, ctx.pE);
@@ -1035,6 +1063,17 @@ function ModalResultado({ partido, pierna, clubes, categorias, ctx, onGuardar, o
                 </>}
               </div>
             </div>
+            {jugadoInicial && extrasDe(id) && (() => {
+              const x = extrasDe(id);
+              const n = t => x.tarjetas.filter(y => y.tipo === t).length;
+              const goles = x.goles.filter(g => !g.enContra).reduce((s, g) => s + (g.cantidad || 1), 0);
+              return (
+                <button onClick={() => setGolesDe(id)} style={{ marginTop: 6, background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 600, color: "#166534", cursor: "pointer" }}>
+                  ⚽🟨 Goles y tarjetas
+                  {(goles || x.tarjetas.length) ? <span style={{ fontWeight: 500, color: "#6b7280" }}> · {goles ? `⚽ ${goles}` : ""}{n("amarilla") ? ` 🟨 ${n("amarilla")}` : ""}{n("roja") ? ` 🟥 ${n("roja")}` : ""}{n("azul") ? ` 🟦 ${n("azul")}` : ""}</span> : null}
+                </button>
+              );
+            })()}
           </div>
         );
       })}
@@ -1061,6 +1100,16 @@ function ModalResultado({ partido, pierna, clubes, categorias, ctx, onGuardar, o
         </div>
       )}
 
+      {!jugadoInicial && <div style={{ fontSize: 11, color: "#9ca3af" }}>Cuando lo marques como jugado vas a poder cargar los goles y las tarjetas.</div>}
+      {golesDe && (() => {
+        const x = extrasDe(golesDe);
+        const virtual = { localId: idA, visitanteId: idB, localNombre: nomA, visitanteNombre: nomB,
+          golesLocal: Number(x.gL) || 0, golesVisitante: Number(x.gV) || 0, goles: x.goles, tarjetas: x.tarjetas, refuerzos: x.refuerzos };
+        return (
+          <GolesModal partido={virtual} clubes={clubes} ligaId={ctx.ligaId} catId={ctx.esModoClub ? golesDe : ctx.catId}
+            onGuardar={extras => guardarExtras(golesDe, extras)} onClose={() => setGolesDe(null)} />
+        );
+      })()}
       {jugadoInicial && (
         <BtnPrimary onClick={async () => { if (!algunaCargada || incompleta) return; setGuardando(true); await onGuardar(armar(true)); }}
           disabled={guardando || !algunaCargada || incompleta} fullWidth>Guardar corrección</BtnPrimary>

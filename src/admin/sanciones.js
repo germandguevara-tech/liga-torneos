@@ -7,15 +7,68 @@
 //   - si un partido de esas fechas se posterga, sigue siendo de la sanción: cuando se
 //     juegue, él no lo juega. La sanción queda cumplida cuando se jugaron todos.
 import * as XLSX from "xlsx";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where, documentId } from "firebase/firestore";
+import { db } from "../firebase";
 
-// Todos los partidos de la zona, con su categoría
-export async function partidosDeZona(zonaRef, categorias) {
+// Los partidos de play off van después del fixture: se numeran desde acá (una ronda
+// ocupa dos números, ida y vuelta) y se muestran con el nombre de la ronda.
+export const JORNADA_PO = 1000;
+export const esJornadaPO = j => j >= JORNADA_PO;
+
+// Todos los partidos de la zona, con su categoría. tipoPlayoff ("club" | "categoria")
+// suma también los partidos de play off de la zona, uno por categoría y por partido.
+export async function partidosDeZona(zonaRef, categorias, tipoPlayoff = null) {
   const listas = await Promise.all(categorias.map(c =>
     getDocs(collection(zonaRef, "categorias", c.docId, "partidos"))
       .then(s => s.docs.map(d => ({ docId: d.id, catId: c.docId, ...d.data() })))
       .catch(() => [])));
-  return listas.flat();
+  const po = tipoPlayoff ? await partidosPlayOff(zonaRef, categorias, tipoPlayoff).catch(() => []) : [];
+  return [...listas.flat(), ...po];
+}
+
+async function partidosPlayOff(zonaRef, categorias, tipoPlayoff) {
+  const out = [];
+  async function leer(copasCol, catIds, esModoClub) {
+    const copas = await getDocs(copasCol).catch(() => null);
+    if (!copas) return;
+    await Promise.all(copas.docs.map(async c => {
+      const ramas = (await getDocs(collection(c.ref, "ramas"))).docs.map(d => ({ docId: d.id, ...d.data() }))
+        .sort((a, b) => (a.orden || 0) - (b.orden || 0));
+      ramas.forEach((rama, ri) => (rama.partidos || []).forEach(p => {
+        if (!p.localId || !p.visitanteId) return;
+        (p.idaVuelta ? ["ida", "vuelta"] : ["ida"]).forEach(pi => {
+          const v = pi === "vuelta", suf = v ? "Vuelta" : "";
+          const base = {
+            jornada: JORNADA_PO + ri * 2 + (v ? 2 : 1), esPlayoff: true, esLibre: false,
+            etiquetaFecha: rama.nombre + (p.idaVuelta ? (v ? " (vuelta)" : " (ida)") : ""),
+            fecha: (v ? p.diaVuelta : p.dia) || "",
+            localId: v ? p.visitanteId : p.localId, visitanteId: v ? p.localId : p.visitanteId,
+            localNombre: v ? p.visitanteNombre : p.localNombre, visitanteNombre: v ? p.localNombre : p.visitanteNombre,
+            jugado: !!(v ? p.jugadoVuelta : p.jugado),
+          };
+          for (const catId of catIds) {
+            const r = esModoClub ? p["catResultados" + suf]?.[catId] : null;
+            out.push({
+              ...base, docId: `po_${c.id}_${p.id}_${pi}`, catId,
+              tarjetas: esModoClub ? (r?.tarjetas || []) : (p["tarjetas" + suf] || []),
+              goles: esModoClub ? (r?.goles || []) : (p["goles" + suf] || []),
+            });
+          }
+        });
+      }));
+    }));
+  }
+  if (tipoPlayoff === "club") await leer(collection(zonaRef, "playoffCopas"), categorias.map(c => c.docId), true);
+  else await Promise.all(categorias.map(cat =>
+    leer(collection(doc(collection(zonaRef, "playoffCategorias"), cat.docId), "copas"), [cat.docId], false)));
+  return out;
+}
+
+// Nombre de una fecha del club: "Fecha 7" o la ronda del play off ("Semifinal (ida)")
+export function nombreFecha(partidos, { clubId, categoriaId }, jornada) {
+  const p = partidos.find(x => x.catId === categoriaId && x.jornada === jornada && (x.localId === clubId || x.visitanteId === clubId));
+  if (p?.etiquetaFecha) return p.etiquetaFecha;
+  return esJornadaPO(jornada) ? "el próximo partido" : `Fecha ${jornada}`;
 }
 
 const normal = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -35,6 +88,7 @@ export function tarjetasDe(partidos) {
         clubId: local ? p.localId : p.visitanteId, clubNombre: local ? p.localNombre : p.visitanteNombre,
         rivalNombre: local ? p.visitanteNombre : p.localNombre,
         catId: p.catId, jornada: p.jornada, fecha: p.fecha || "", partidoId: p.docId,
+        etiqueta: p.etiquetaFecha || `Fecha ${p.jornada}`, esPlayoff: !!p.esPlayoff,
       };
       tj.clave = claveJugador(tj);
       lista.push(tj);
@@ -66,47 +120,114 @@ export function calcularSuspension(partidos, { clubId, categoriaId, fechaSancion
   return { fechas, vuelve, cumplida: completa && faltan.length === 0, faltan, completa };
 }
 
-export function textoFechas(lista) {
+// nombre(j): nombre de esa fecha (ej. la ronda del play off); sin nombre, "Fecha j"
+export function textoFechas(lista, nombre) {
   if (lista.length === 0) return "";
+  const et = lista.map(j => (nombre ? nombre(j) : null));
+  if (et.some(x => x && !/^Fecha \d+$/.test(x))) {
+    const partes = lista.map((j, i) => et[i] || `Fecha ${j}`);
+    return partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+  }
   if (lista.length === 1) return `Fecha ${lista[0]}`;
   return `Fechas ${lista.slice(0, -1).join(", ")} y ${lista[lista.length - 1]}`;
 }
 
+// ── Otros torneos (sumar amarillas del Apertura en el Clausura, por ejemplo) ──────
+// rutas: [{ ruta: "temporadas/t/competencias/c/zonas/z", nombre }]
+export async function datosDeOtrasZonas(ligaId, rutas) {
+  return Promise.all((rutas || []).map(async ({ ruta, nombre }) => {
+    try {
+      const zonaRef = doc(db, "ligas", ligaId, ...ruta.split("/"));
+      const compRef = zonaRef.parent.parent;
+      const [zSnap, cSnap, sSnap] = await Promise.all([getDoc(zonaRef), getDocs(collection(compRef, "categorias")), getDocs(collection(zonaRef, "suspensiones"))]);
+      const z = zSnap.data() || {};
+      const categorias = cSnap.docs.map(d => ({ docId: d.id, ...d.data() }));
+      const tipoPlayoff = ["copa_club", "elim_club"].includes(z.tipo) ? (z.tipoPlayoff || "club") : null;
+      const partidos = await partidosDeZona(zonaRef, categorias, tipoPlayoff);
+      return { ruta, nombre, zonaRef, categorias, partidos, suspensiones: sSnap.docs.map(d => ({ docId: d.id, ...d.data() })) };
+    } catch {
+      return { ruta, nombre, error: true, categorias: [], partidos: [], suspensiones: [] };
+    }
+  }));
+}
+
+// DNI de cada jugador (por id), para reconocerlo en otro torneo
+export async function dnisDe(ligaId, ids) {
+  const unicos = [...new Set(ids.filter(Boolean))];
+  const m = new Map();
+  for (let i = 0; i < unicos.length; i += 30) {
+    const s = await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where(documentId(), "in", unicos.slice(i, i + 30)))).catch(() => null);
+    s?.docs.forEach(d => { if (d.data().dni) m.set(d.id, String(d.data().dni).trim()); });
+  }
+  return m;
+}
+
+// Clave para sumar amarillas entre torneos: DNI + nombre de la categoría
+export const claveAcumulada = (t, dni, nombreCat) => dni ? `dni:${dni}|${normal(nombreCat)}` : `${t.catId}|${t.clave}`;
+
 // Rojas y amarillas acumuladas que todavía no tienen sanción.
-// reglas: { usaAcumAmarillas, amarillasCada, amarillasFechas }
-export function pendientesDeSancion(tarjetas, suspensiones, reglas) {
+// reglas: { usaAcumAmarillas, amarillasCada, amarillasFechas, amarillasPlayoffDeCero }
+// externas: amarillas de otros torneos que se suman (con claveAcum y zonaNombre); van antes.
+export function pendientesDeSancion(tarjetas, suspensiones, reglas, externas = []) {
   const claves = new Set(suspensiones.map(s => s.origen?.clave).filter(Boolean));
-  // Una sanción cargada a mano (antes de esto) para ese jugador en esa fecha también vale
-  const yaSancionado = (t, jornada) => suspensiones.some(s =>
-    !s.origen && s.categoriaId === t.catId && s.fechaSancion === jornada &&
+  // Una sanción cargada para ese jugador en esa fecha (a mano, o por amarillas) también vale
+  const yaSancionado = (t, jornada, tipo) => suspensiones.some(s =>
+    (!s.origen || s.origen.tipo === tipo) && s.categoriaId === t.catId && s.fechaSancion === jornada &&
     ((t.jugadorId && s.jugadorDocId === t.jugadorId) || normal(s.jugadorNombre) === normal(t.nombre)));
   const lista = [];
 
   tarjetas.filter(t => t.tipo === "roja").forEach(t => {
     const clave = `roja|${t.catId}|${t.partidoId}|${t.clave}`;
-    if (claves.has(clave) || yaSancionado(t, t.jornada)) return;
-    lista.push({ ...t, claveJugador: t.clave, origenTipo: "roja", clave, fechasSugeridas: 1, texto: `Roja en Fecha ${t.jornada} vs ${t.rivalNombre}` });
+    if (claves.has(clave) || yaSancionado(t, t.jornada, "roja")) return;
+    lista.push({ ...t, claveJugador: t.clave, origenTipo: "roja", clave, fechasSugeridas: 1, texto: `Roja en ${t.etiqueta} vs ${t.rivalNombre}` });
   });
 
   if (reglas?.usaAcumAmarillas) {
     const cada = Math.max(1, Number(reglas.amarillasCada) || 5);
     const grupos = new Map();
-    tarjetas.filter(t => t.tipo === "amarilla").forEach(t => {
-      const k = t.catId + "|" + t.clave;
+    const propias = tarjetas.filter(t => t.tipo === "amarilla");
+    const ajenas = externas.filter(t => t.tipo === "amarilla").map(t => ({ ...t, externa: true }));
+    const conAjenas = ajenas.length > 0;
+    [...ajenas, ...propias].forEach(t => {
+      let k = t.claveAcum || (t.catId + "|" + t.clave);
+      if (reglas.amarillasPlayoffDeCero && t.esPlayoff && !t.externa) k += "|po";
       if (!grupos.has(k)) grupos.set(k, []);
       grupos.get(k).push(t);
     });
     grupos.forEach(am => {
       for (let n = 1; n * cada <= am.length; n++) {
         const t = am[n * cada - 1];
-        const clave = `amarillas|${t.catId}|${t.clave}|${n}`;
-        if (claves.has(clave) || yaSancionado(t, t.jornada)) continue;
+        if (t.externa) continue; // llegó al límite en el otro torneo: se sanciona allá
+        // Con otros torneos la cuenta cambia: la clave es la tarjeta que llegó al límite
+        const clave = conAjenas ? `amarillas|${t.catId}|${t.partidoId}|${t.clave}` : `amarillas|${t.catId}|${t.clave}|${n}`;
+        if (claves.has(clave) || yaSancionado(t, t.jornada, "amarillas")) continue;
+        const deOtros = am.slice(0, n * cada).filter(x => x.externa);
+        const otros = deOtros.length ? ` · ${deOtros.length} de ${[...new Set(deOtros.map(x => x.zonaNombre))].join(", ")}` : "";
         lista.push({ ...t, claveJugador: t.clave, origenTipo: "amarillas", clave, fechasSugeridas: Math.max(1, Number(reglas.amarillasFechas) || 1),
-          texto: `Llegó a ${n * cada} amarillas (la ${n * cada}ª en Fecha ${t.jornada} vs ${t.rivalNombre})` });
+          texto: `Llegó a ${n * cada} amarillas (la ${n * cada}ª en ${t.etiqueta} vs ${t.rivalNombre}${otros})` });
       }
     });
   }
   return lista.sort((a, b) => (a.jornada ?? 0) - (b.jornada ?? 0));
+}
+
+// Sanciones de otros torneos que quedaron sin terminar de cumplir (su club no tenía
+// más partidos). faltan = fechas que le quedan.
+export function sancionesSinTerminar(otras, propias) {
+  const pasadas = new Set(propias.map(s => s.origen?.clave).filter(Boolean));
+  const out = [];
+  for (const z of otras) {
+    for (const s of z.suspensiones) {
+      if (s.cumplida || s.descartada) continue;
+      const est = calcularSuspension(z.partidos, s);
+      if (est.sinFixture || est.completa) continue;
+      // Las fechas que todavía tiene allá se cumplen allá; pasan las que no tienen partido
+      const faltan = (Number(s.cantidadFechas) || 1) - est.fechas.length;
+      const clave = `arrastre|${z.ruta}|${s.docId}`;
+      if (faltan > 0 && !pasadas.has(clave)) out.push({ ...s, faltan, clave, zona: z });
+    }
+  }
+  return out;
 }
 
 // Resumen por jugador: amarillas, rojas y azules (con filtros ya aplicados a las tarjetas)
@@ -134,9 +255,9 @@ export function exportarTarjetasExcel({ filas, nombreCat, conAzul, titulo }) {
   XLSX.utils.book_append_sheet(wb, h1, "Resumen");
   const detalle = [["Fecha", "Día", "Jugador", "Club", "Categoría", "Rival", "Tarjeta"],
     ...filas.flatMap(f => f.tarjetas).sort((a, b) => (a.jornada ?? 0) - (b.jornada ?? 0))
-      .map(t => [t.jornada, fechaLeg(t.fecha), t.nombre, t.clubNombre, nombreCat(t.catId), t.rivalNombre, TIPO[t.tipo] || t.tipo])];
+      .map(t => [t.etiqueta || t.jornada, fechaLeg(t.fecha), t.nombre, t.clubNombre, nombreCat(t.catId), t.rivalNombre, TIPO[t.tipo] || t.tipo])];
   const h2 = XLSX.utils.aoa_to_sheet(detalle);
-  h2["!cols"] = [{ wch: 7 }, { wch: 11 }, { wch: 28 }, { wch: 22 }, { wch: 14 }, { wch: 22 }, { wch: 9 }];
+  h2["!cols"] = [{ wch: 16 }, { wch: 11 }, { wch: 28 }, { wch: 22 }, { wch: 14 }, { wch: 22 }, { wch: 9 }];
   XLSX.utils.book_append_sheet(wb, h2, "Detalle");
   XLSX.writeFile(wb, `${titulo.replace(/[\\/:*?"<>|]/g, "-")}.xlsx`);
 }

@@ -13,6 +13,7 @@ import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { exportarTablasExcel, exportarFechaExcel } from "../utils/exportarExcel";
 import { TabSanciones } from "./SancionesZona";
 import { TabPlayOff } from "./PlayOffZona";
+import { ElegirZonasLiga } from "./ZonasLiga";
 import { useAncho, ElegirTabla, TablaPosicionesTablas, ListaDescuentos, DetalleClubModal, descuentosWO } from "./TablasZona";
 
 export default function ZonaAdmin(props) {
@@ -60,6 +61,9 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     usaAcumAmarillas:           zona.usaAcumAmarillas           ?? REGLAS_WO_POR_DEFECTO.usaAcumAmarillas,
     amarillasCada:              zona.amarillasCada              ?? REGLAS_WO_POR_DEFECTO.amarillasCada,
     amarillasFechas:            zona.amarillasFechas            ?? REGLAS_WO_POR_DEFECTO.amarillasFechas,
+    amarillasPlayoffDeCero:     zona.amarillasPlayoffDeCero     ?? false,
+    amarillasZonas:             zona.amarillasZonas             || [],
+    golesZonas:                 zona.golesZonas                 || [],
   });
   const [guardandoConfig, setGuardandoConfig] = useState(false);
 
@@ -279,7 +283,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
             config={config} setConfig={setConfig}
             tablaConf={tablaConf} setTablaConf={setTablaConf}
             tablaAcumConf={tablaAcumConf} setTablaAcumConf={setTablaAcumConf}
-            zonas={todasZonas} zonaId={zona.docId}
+            zonas={todasZonas} zonaId={zona.docId} zonaRuta={zonaRef.path}
             categorias={categorias}
             guardar={guardarConfig} guardando={guardandoConfig}
             moverCriterio={moverCriterio}
@@ -376,6 +380,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
           <TabSanciones
             zonaRef={zonaRef}
             ligaId={liga.docId}
+            tipoPlayoff={tienePlayoff ? (zona.tipoPlayoff || "club") : null}
             clubes={clubesZona}
             categorias={categoriasZona}
           />
@@ -477,7 +482,7 @@ function ElegirTono({ valor, onChange }) {
   );
 }
 
-function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, setTablaAcumConf, zonas, zonaId, categorias, guardar, guardando, moverCriterio, publicado, hayCambios }) {
+function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, setTablaAcumConf, zonas, zonaId, zonaRuta, categorias, guardar, guardando, moverCriterio, publicado, hayCambios }) {
   const catsSelIds   = tablaConf.tablaGeneralCategorias || [];
   const formato      = tipoToFormato[config.tipo] || "liga";
   const participantes = config.tipoParticipantes || tipoToParticipantes[config.tipo] || "clubes";
@@ -597,6 +602,37 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
                   </Campo>
                 </div>
               )}
+              {config.usaAcumAmarillas && ["copa_club", "elim_club"].includes(config.tipo) && (
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <Switch value={config.amarillasPlayoffDeCero} onChange={v => setConfig(c => ({ ...c, amarillasPlayoffDeCero: v }))} />
+                  <div style={{ flex: 1, fontSize: 13, color: "#374151" }}>
+                    Las amarillas del play off arrancan de cero
+                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>Si está apagado, las del play off se suman a las de antes.</div>
+                  </div>
+                </div>
+              )}
+              {config.usaAcumAmarillas && (
+                <div style={{ borderTop: "1px solid #f0fdf4", paddingTop: 10 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>Sumar las amarillas de otros torneos</div>
+                  <div style={{ fontSize: 11, color: "#9ca3af", margin: "2px 0 8px", lineHeight: 1.4 }}>
+                    Por ejemplo, en el Clausura elegí la zona del Apertura. El jugador se reconoce por su DNI y la categoría por su nombre. Si a un sancionado le quedaron fechas sin cumplir allá, aparece en Sanciones para pasarlas a este torneo.
+                  </div>
+                  <ElegirZonasLiga valor={config.amarillasZonas} zonaRuta={zonaRuta} titulo="Sumar las amarillas de"
+                    onChange={v => setConfig(c => ({ ...c, amarillasZonas: v }))} />
+                </div>
+              )}
+            </div>
+          </Card>
+
+          <SeccionLabel>Goleadores</SeccionLabel>
+          <Card>
+            <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>Sumar los goles de otros torneos</div>
+              <div style={{ fontSize: 11, color: "#9ca3af", lineHeight: 1.4 }}>
+                La tabla de goleadores de esta zona suma también los goles de las zonas que elijas (el jugador se reconoce por su DNI). Los goles del play off de esta zona se suman siempre.
+              </div>
+              <ElegirZonasLiga valor={config.golesZonas} zonaRuta={zonaRuta} titulo="Sumar los goles de"
+                onChange={v => setConfig(c => ({ ...c, golesZonas: v }))} />
             </div>
           </Card>
 

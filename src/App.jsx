@@ -6,6 +6,7 @@ import { aplicarCabecera } from "./ligaActual";
 import { partidosDeZona, calcularSuspension, nombreFecha, datosDeOtrasZonas, dnisDe } from "./admin/sanciones";
 import { resultadoCruce, puntosPierna, nombreCruce, textoOrigen, textoDia, clubDeOrigen } from "./admin/playoff";
 import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores, criteriosDeZona } from "./utils/tablaPosiciones";
+import { imagenTabla, imagenFecha, compartirCanvas, nombreArchivo } from "./compartir";
 
 
 // Liga que muestra la app: la fija main.jsx antes de mostrarla, según el dominio (ver ligaActual.js)
@@ -14,6 +15,8 @@ let LIGA_ID = import.meta.env.VITE_LIGA_ID || "lifhur";
 export function fijarLiga(id) { LIGA_ID = id; }
 const CFG_DEFAULT = { nombre: "LifHur", color: "#1a3a2a", acento: "#4ade80", suave: "#f0fdf4", logoUrl: null };
 const CfgCtx = createContext(CFG_DEFAULT);
+// Lo que va arriba en la imagen para compartir: zona, torneo y categoría (lo pone VistaZona)
+const CompartirCtx = createContext(null);
 const sombra = "0 1px 6px rgba(0,0,0,0.06)";
 
 // ── Utilidades ────────────────────────────────────────────────────────────────
@@ -88,6 +91,39 @@ function Escudo({ club, size = 28 }) {
 
 function Badge({ color, bg, children }) {
   return <span style={{ background: bg, color, fontSize: 11, padding: "2px 9px", borderRadius: 20, fontWeight: 600 }}>{children}</span>;
+}
+
+// Botón "Compartir": arma la imagen (armar devuelve { canvas, titulo }) y abre el menú
+// de compartir del celular; en la compu la descarga.
+function BotonCompartir({ armar }) {
+  const cfg = useContext(CfgCtx);
+  const [estado, setEstado] = useState("");
+  const clic = async e => {
+    e.stopPropagation();
+    if (estado === "armando") return;
+    setEstado("armando");
+    try {
+      const { canvas, titulo } = await armar();
+      const r = await compartirCanvas(canvas, { nombreArchivo: nombreArchivo(titulo), titulo });
+      setEstado(r === "descargado" ? "descargada" : "");
+      if (r === "descargado") setTimeout(() => setEstado(""), 2500);
+    } catch {
+      setEstado("error");
+      setTimeout(() => setEstado(""), 2500);
+    }
+  };
+  const texto = estado === "armando" ? "Armando…" : estado === "descargada" ? "✓ Imagen descargada" : estado === "error" ? "No se pudo" : "Compartir";
+  return (
+    <button onClick={clic} title="Compartir como imagen"
+      style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 13px", borderRadius: 20, border: `1.5px solid ${cfg.color}`,
+        background: "#fff", color: cfg.color, fontSize: 12, fontWeight: 700, cursor: estado === "armando" ? "wait" : "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+        <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" /><line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
+      </svg>
+      {texto}
+    </button>
+  );
 }
 
 function Header({ onBack, titulo, subtitulo }) {
@@ -590,7 +626,9 @@ function TablaCelu({ tabla, colores, onVerEquipo }) {
 }
 
 // todos: clubes de toda la competencia, para nombrar al rival de un interzonal
-function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores, onVerEquipo, esResumen, todos, ancho }) {
+function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores, onVerEquipo, esResumen, todos, ancho, detalle }) {
+  const cfg = useContext(CfgCtx);
+  const datosCompartir = useContext(CompartirCtx);
   const tabla = useMemo(() => calcularTabla({ clubes, partidos, sanciones, pV, pE, criterios }), [clubes, partidos, sanciones, pV, pE, criterios]);
   const conFP = criteriosDeZona(criterios).some(c => c.id === "fairPlay" && c.activo);
   const conUltimos = ancho && !esResumen;
@@ -635,8 +673,15 @@ function TabPosiciones({ clubes, partidos, sanciones, pV, pE, criterios, colores
   if (clubes.length === 0) return <div style={{ textAlign: "center", padding: 24, color: "#9ca3af", fontSize: 13 }}>Sin clubes registrados</div>;
 
   const fs = ancho ? 13 : 12;
+  const armarTabla = async () => {
+    const d = datosCompartir || {};
+    const det = detalle ?? d.detalle;
+    const canvas = await imagenTabla({ cfg, titulo: d.titulo || "Posiciones", subtitulo: d.subtitulo, detalle: det, tabla, colores });
+    return { canvas, titulo: ["Posiciones", d.titulo, det].filter(Boolean).join(" · ") };
+  };
   return (
     <>
+      {datosCompartir && <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}><BotonCompartir armar={armarTabla} /></div>}
       {!ancho ? <TablaCelu tabla={tabla} colores={colores} onVerEquipo={onVerEquipo} /> : <Card>
         <div style={{ display: "grid", gridTemplateColumns: grid, padding: ancho ? "10px 16px" : "9px 14px", background: "#dcfce7", gap: 2 }}>
           {cols.map(h => (
@@ -751,7 +796,9 @@ const estiloSelect = {
 
 // Fechas de un fixture: selector (celular) o botones por fecha (compu) y los partidos de la fecha.
 // arriba: filas de botones de la compu que van antes de las fechas (grupo, categoría)
-function FechasFixture({ partidos, clubes, onVerPartido, ancho, arriba }) {
+function FechasFixture({ partidos, clubes, onVerPartido, ancho, arriba, detalle }) {
+  const cfg = useContext(CfgCtx);
+  const datosCompartir = useContext(CompartirCtx);
   const jornadas = useMemo(() =>
     [...new Set(partidos.filter(p => !p.esLibre).map(p => p.jornada))]
       .filter(v => v != null).sort((a, b) => a - b),
@@ -770,6 +817,13 @@ function FechasFixture({ partidos, clubes, onVerPartido, ancho, arriba }) {
   const dia     = diaDeFecha(grupo);
   const actual  = fechaActual(partidos, jornadas);
   const deFecha = j => partidos.filter(p => p.jornada === j);
+  const armarFecha = async () => {
+    const d = datosCompartir || {};
+    const det = detalle ?? d.detalle;
+    const canvas = await imagenFecha({ cfg, titulo: d.titulo || `Fecha ${jornadaSel}`, subtitulo: d.subtitulo, detalle: det,
+      jornada: jornadaSel, partidos: [...grupo, ...libres], clubes });
+    return { canvas, titulo: [`Fecha ${jornadaSel}`, d.titulo, det].filter(Boolean).join(" · ") };
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -810,11 +864,15 @@ function FechasFixture({ partidos, clubes, onVerPartido, ancho, arriba }) {
       {!vacio && jornadaSel != null && (
         <Card>
           <div style={{ padding: ancho ? "11px 18px" : "9px 14px", background: "#dcfce7", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <span style={{ fontWeight: 700, fontSize: ancho ? 15 : 13, color: "#111827" }}>
+            <span style={{ fontWeight: 700, fontSize: ancho ? 15 : 13, color: "#111827", whiteSpace: "nowrap" }}>
               Fecha {jornadaSel}{dia && <span style={{ fontWeight: 600, color: "#166534" }}> · {diaCorto(dia)}</span>}
             </span>
-            <span style={{ fontSize: 11, color: "#166534", background: "#bbf7d0", padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>
-              {jugados}/{grupo.length} jugados
+            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {/* En el celu el "jugados" ya está en el selector de fecha */}
+              {(ancho || !datosCompartir) && <span style={{ fontSize: 11, color: "#166534", background: "#bbf7d0", padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>
+                {jugados}/{grupo.length} jugados
+              </span>}
+              {datosCompartir && <BotonCompartir armar={armarFecha} />}
             </span>
           </div>
           {grupo.map(p => <PartidoLineal key={p.docId} partido={p} clubes={clubes} onClick={onVerPartido} diaFecha={dia} ancho={ancho} />)}
@@ -1684,7 +1742,8 @@ function TabFixtureCopaClub({ zonaRef, grupos, clubes, categorias, onVerPartido,
   );
 
   if (cargando) return <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>{ancho ? <Card style={{ padding: "10px 14px", display: "flex", flexDirection: "column", gap: 8 }}>{arriba}</Card> : arriba}<Spinner /></div>;
-  return <FechasFixture key={grupoSelId + "|" + catSelId} partidos={partidos} clubes={clubes} onVerPartido={onVerPartido} ancho={ancho} arriba={arriba} />;
+  const detalleCopa = [categorias.find(c => c.docId === catSelId)?.nombre, grupos.length > 1 ? grupos.find(g => g.id === grupoSelId)?.nombre : ""].filter(Boolean).join(" · ");
+  return <FechasFixture key={grupoSelId + "|" + catSelId} partidos={partidos} clubes={clubes} onVerPartido={onVerPartido} ancho={ancho} arriba={arriba} detalle={detalleCopa} />;
 }
 
 // ── Tablas Copa Clubs: Categoría → Tabla por Grupo ────────────────────────────
@@ -1754,7 +1813,8 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, ancho, t
         return (
           <div key={grupo.id}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 8 }}>{grupo.nombre}</div>
-            <TabPosiciones clubes={grupoClubs} partidos={grupoPartidos} sanciones={sanciones} pV={pVActivo} pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} colores={coloresDeZona(zona)} esResumen={selId === "__general__"} ancho={ancho} todos={todos} />
+            <TabPosiciones clubes={grupoClubs} partidos={grupoPartidos} sanciones={sanciones} pV={pVActivo} pE={zona.puntosPorEmpate ?? 1} criterios={zona.criteriosDesempate} colores={coloresDeZona(zona)} esResumen={selId === "__general__"} ancho={ancho} todos={todos}
+              detalle={[opciones.find(o => o.id === selId)?.label, grupos.length > 1 ? grupo.nombre : ""].filter(Boolean).join(" · ")} />
           </div>
         );
       })}
@@ -1926,7 +1986,10 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
   }
 
   // La franja de color de arriba ocupa todo el ancho; el contenido va centrado
+  const datosCompartir = { titulo: zona.nombre, subtitulo: competencia.nombre,
+    detalle: esCopaClub || esElimClub ? "" : (opciones.find(o => o.id === catSel)?.label || "") };
   return (
+    <CompartirCtx.Provider value={datosCompartir}>
     <div style={{ maxWidth: anchoMax > 480 ? "none" : 480, margin: "0 auto" }}>
       <div style={{ background: cfg.color, position: "sticky", top: 0, zIndex: 10 }}>
         <div style={{ padding: "13px 16px 0", maxWidth: anchoMax, margin: "0 auto", boxSizing: "border-box" }}>
@@ -2048,6 +2111,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
         ))}
       </div>
     </div>
+    </CompartirCtx.Provider>
   );
 }
 

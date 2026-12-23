@@ -542,15 +542,17 @@ function TablaCelu({ tabla, colores, onVerEquipo }) {
   const nums = ["Pts", "PJ", "G", "E", "P", "DG", "GF", "GC"];
   const medida = { Pts: 32, PJ: 26, DG: 32, GF: 32, GC: 32 };
   const anchoNums = nums.reduce((s, n) => s + (medida[n] || 22), 0);
-  const ocultas = medida.GF + medida.GC + 8;
-  const grid = `minmax(140px, 1fr) ${nums.map(n => (medida[n] || 22) + "px").join(" ")} 8px`;
+  // El club tiene un ancho fijo (entra "QUINTA DE LOS PIBES" y algo más); los números
+  // que no entran en la pantalla se deslizan
+  const ANCHO_CLUB = 210;
+  const grid = `${ANCHO_CLUB}px ${nums.map(n => (medida[n] || 22) + "px").join(" ")} 8px`;
   const fijo = (bg, extra = {}) => ({ position: "sticky", left: 0, zIndex: 1, background: bg, ...extra,
     boxShadow: [extra.boxShadow, corrido ? "6px 0 6px -4px rgba(0,0,0,0.15)" : null].filter(Boolean).join(", ") || undefined });
   return (
     <Card style={{ position: "relative" }}>
       <div ref={caja} className="tabs-scroll" onScroll={e => { const el = e.currentTarget; setCorrido(el.scrollLeft > 2); setHayMas(el.scrollWidth - el.clientWidth - el.scrollLeft > 2); }}
         style={{ overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none" }}>
-        <div style={{ width: `calc(100% + ${ocultas}px)`, minWidth: 140 + anchoNums + 8 }}>
+        <div style={{ width: ANCHO_CLUB + anchoNums + 8, minWidth: "100%" }}>
           <div style={{ display: "grid", gridTemplateColumns: grid, background: "#dcfce7", alignItems: "center" }}>
             <span style={{ ...fijo("#dcfce7"), padding: "9px 0 9px 12px", fontSize: 10, color: "#166534", fontWeight: 700 }}>#&nbsp;&nbsp;&nbsp;Club</span>
             {nums.map(h => <span key={h} style={{ fontSize: 10, color: "#166534", fontWeight: 700, textAlign: "center" }}>{h}</span>)}

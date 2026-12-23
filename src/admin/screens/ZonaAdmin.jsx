@@ -8,9 +8,10 @@ import FixtureCopaClub from "./FixtureCopaClub";
 import BracketAdmin   from "./BracketAdmin";
 import ReconstruirResumen from "../ReconstruirResumen";
 import { calcularTabla, criteriosDeZona, CRITERIOS, coloresDeZona, colorDeFila, leyendaColores, TONOS } from "../../utils/tablaPosiciones";
-import { ReglasZonaContext, REGLAS_WO_POR_DEFECTO } from "../reglasZona";
+import { ReglasZonaContext, REGLAS_WO_POR_DEFECTO, reglasGuardadas } from "../reglasZona";
 import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { exportarTablasExcel, exportarFechaExcel } from "../utils/exportarExcel";
+import { TabSanciones } from "./SancionesZona";
 import { useAncho, ElegirTabla, TablaPosicionesTablas, ListaDescuentos, DetalleClubModal, descuentosWO } from "./TablasZona";
 
 export default function ZonaAdmin(props) {
@@ -54,9 +55,10 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     mostrarLeyenda:             zona.mostrarLeyenda             ?? true,
     woGoles:                    zona.woGoles                    ?? REGLAS_WO_POR_DEFECTO.woGoles,
     woDescuento:                zona.woDescuento                ?? REGLAS_WO_POR_DEFECTO.woDescuento,
-    amarillasParaSuspension:    zona.amarillasParaSuspension    ?? 3,
-    advertenciaFaltanAmarillas: zona.advertenciaFaltanAmarillas ?? 1,
     usaTarjetaAzul:             zona.usaTarjetaAzul             ?? false,
+    usaAcumAmarillas:           zona.usaAcumAmarillas           ?? REGLAS_WO_POR_DEFECTO.usaAcumAmarillas,
+    amarillasCada:              zona.amarillasCada              ?? REGLAS_WO_POR_DEFECTO.amarillasCada,
+    amarillasFechas:            zona.amarillasFechas            ?? REGLAS_WO_POR_DEFECTO.amarillasFechas,
   });
   const [guardandoConfig, setGuardandoConfig] = useState(false);
 
@@ -102,7 +104,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   };
   const [firmaGuardada, setFirmaGuardada] = useState(null);
   // Reglas de W.O. ya guardadas (las usa la carga de resultados del fixture)
-  const [woGuardado, setWoGuardado] = useState({ woGoles: config.woGoles, woDescuento: config.woDescuento, usaTarjetaAzul: config.usaTarjetaAzul });
+  const [woGuardado, setWoGuardado] = useState(() => reglasGuardadas(config));
   const firmaActual = firmaReglas();
   useEffect(() => { if (firmaGuardada === null) setFirmaGuardada(firmaActual); }, [firmaGuardada, firmaActual]);
   const hayCambios = firmaGuardada !== null && firmaActual !== firmaGuardada;
@@ -174,7 +176,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     try {
       await updateDoc(zonaRef, { ...reglas, ...general, ...acumulada });
       setFirmaGuardada(firmaReglas());
-      setWoGuardado({ woGoles: reglas.woGoles, woDescuento: reglas.woDescuento, usaTarjetaAzul: reglas.usaTarjetaAzul });
+      setWoGuardado(reglasGuardadas(reglas));
     } catch (e) {
       window.alert("No se pudo guardar: " + e.message);
     }
@@ -243,7 +245,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones" }] : []),
   ];
   const tabVisible = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
-  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes" || tabVisible === "tablas" || (tabVisible === "fixture" && zonaPublicada);
+  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes" || tabVisible === "tablas" || tabVisible === "sanciones" || (tabVisible === "fixture" && zonaPublicada);
 
   return (
     <ReglasZonaContext.Provider value={woGuardado}>
@@ -267,7 +269,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
       </div>
 
       {/* En Reglas y Participantes se usa todo el ancho en la compu; el resto de las pestañas, por ahora, angostas */}
-      <div className={anchoCompleto ? (tabVisible === "tablas" ? "admin-ancho medio" : "admin-ancho") : undefined}
+      <div className={anchoCompleto ? (tabVisible === "tablas" || tabVisible === "sanciones" ? "admin-ancho medio" : "admin-ancho") : undefined}
         style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, ...(anchoCompleto ? {} : { maxWidth: 600, margin: "0 auto" }) }}>
         {/* Las pestañas eligen la primera categoría al abrirse: esperan a que estén cargadas */}
         {cargandoCats || cargandoClubes ? <Spinner /> : <>
@@ -568,6 +570,31 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
                   Expulsa al jugador de ese partido, sin fecha de suspensión. En el Fair Play vale 2 puntos (amarilla 1, roja 3).
                 </div>
               </div>
+            </div>
+          </Card>
+
+          <SeccionLabel>Acumulación de amarillas</SeccionLabel>
+          <Card>
+            <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Switch value={config.usaAcumAmarillas} onChange={v => setConfig(c => ({ ...c, usaAcumAmarillas: v }))} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 13, color: config.usaAcumAmarillas ? "#111827" : "#9ca3af" }}>🟨 Las amarillas acumuladas suspenden</div>
+                  <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2, lineHeight: 1.4 }}>
+                    Cuando un jugador llega al número de amarillas en su categoría, aparece en Sanciones como pendiente de sanción. Después de sancionarlo, la cuenta vuelve a empezar.
+                  </div>
+                </div>
+              </div>
+              {config.usaAcumAmarillas && (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <Campo label="Cada cuántas amarillas">
+                    <InputAdmin type="number" min="1" value={config.amarillasCada} onChange={e => setConfig(c => ({ ...c, amarillasCada: Math.max(1, parseInt(e.target.value) || 1) }))} />
+                  </Campo>
+                  <Campo label="Fechas de suspensión">
+                    <InputAdmin type="number" min="1" value={config.amarillasFechas} onChange={e => setConfig(c => ({ ...c, amarillasFechas: Math.max(1, parseInt(e.target.value) || 1) }))} />
+                  </Campo>
+                </div>
+              )}
             </div>
           </Card>
 
@@ -1525,368 +1552,6 @@ function BtnDel({ onClick }) {
 // ══════════════════════════════════════════════════════════════════════════════
 // TAB SANCIONES
 // ══════════════════════════════════════════════════════════════════════════════
-function TabSanciones({ zonaRef, ligaId, clubes, categorias }) {
-  const susCol = collection(zonaRef, "suspensiones");
-  const [suspensiones, setSuspensiones] = useState([]);
-  const [cargando,     setCargando]     = useState(true);
-  const [modal,        setModal]        = useState(false);
-  const [pendingDel,   setPendingDel]   = useState(null);
-  const [filtroClub,   setFiltroClub]   = useState("");
-  const [filtroCat,    setFiltroCat]    = useState("");
-
-  async function obtenerJornadaActual() {
-    if (categorias.length === 0) return 0;
-    const maxPorCat = await Promise.all(
-      categorias.map(cat =>
-        getDocs(collection(doc(collection(zonaRef, "categorias"), cat.docId), "partidos"))
-          .then(snap =>
-            snap.docs
-              .map(d => d.data())
-              .filter(p => p.jugado)
-              .reduce((m, p) => Math.max(m, p.jornada || 0), 0)
-          )
-          .catch(() => 0)
-      )
-    );
-    return Math.max(0, ...maxPorCat);
-  }
-
-  async function cargar() {
-    setCargando(true);
-    try {
-      const [snap, jornadaActual] = await Promise.all([
-        getDocs(susCol),
-        obtenerJornadaActual(),
-      ]);
-
-      let items = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
-
-      // Auto-marcar cumplidas cuando la fecha en que vuelve ya pasó
-      const aAutoMarcar = items.filter(
-        s => !s.cumplida && jornadaActual > 0 && s.fechaVuelve <= jornadaActual
-      );
-      if (aAutoMarcar.length > 0) {
-        await Promise.all(
-          aAutoMarcar.map(s =>
-            updateDoc(doc(susCol, s.docId), { cumplida: true, modoCumplida: "auto" })
-          )
-        );
-        items = items.map(s =>
-          aAutoMarcar.find(a => a.docId === s.docId)
-            ? { ...s, cumplida: true, modoCumplida: "auto" }
-            : s
-        );
-      }
-
-      items.sort((a, b) => (b.creadoEn || 0) - (a.creadoEn || 0));
-      setSuspensiones(items);
-    } finally {
-      setCargando(false);
-    }
-  }
-
-  useEffect(() => { cargar(); }, []);
-
-  async function marcarCumplida(sus) {
-    await updateDoc(doc(susCol, sus.docId), { cumplida: true, modoCumplida: "manual" });
-    setSuspensiones(prev =>
-      prev.map(s => s.docId === sus.docId ? { ...s, cumplida: true, modoCumplida: "manual" } : s)
-    );
-  }
-
-  async function deshacerCumplida(sus) {
-    await updateDoc(doc(susCol, sus.docId), { cumplida: false, modoCumplida: null });
-    setSuspensiones(prev =>
-      prev.map(s => s.docId === sus.docId ? { ...s, cumplida: false, modoCumplida: null } : s)
-    );
-  }
-
-  async function confirmarEliminar() {
-    await deleteDoc(doc(susCol, pendingDel.docId));
-    setPendingDel(null);
-    setSuspensiones(prev => prev.filter(s => s.docId !== pendingDel.docId));
-  }
-
-  function aplicarFiltros(lista) {
-    return lista.filter(s =>
-      (!filtroClub || s.clubId === filtroClub) &&
-      (!filtroCat  || s.categoriaId === filtroCat)
-    );
-  }
-
-  const activos      = aplicarFiltros(suspensiones.filter(s => !s.cumplida));
-  const cumplAuto    = aplicarFiltros(suspensiones.filter(s => s.cumplida && s.modoCumplida === "auto"));
-  const cumplManual  = aplicarFiltros(suspensiones.filter(s => s.cumplida && s.modoCumplida !== "auto"));
-
-  const clubesConSancion = [...new Map(
-    suspensiones.filter(s => s.clubId).map(s => [s.clubId, { id: s.clubId, nombre: s.clubNombre }])
-  ).values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
-  const catsConSancion = [...new Map(
-    suspensiones.filter(s => s.categoriaId).map(s => [s.categoriaId, { id: s.categoriaId, nombre: s.categoriaNombre }])
-  ).values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
-
-  function ChipsSancion({ s }) {
-    return (
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-        <span style={{ fontSize: 11, background: "#fef3c7", color: "#92400e", padding: "2px 8px", borderRadius: 20, fontWeight: 600 }}>
-          Sancionado F{s.fechaSancion}
-        </span>
-        <span style={{ fontSize: 11, background: "#fee2e2", color: "#991b1b", padding: "2px 8px", borderRadius: 20, fontWeight: 600 }}>
-          {s.cantidadFechas} fecha{s.cantidadFechas !== 1 ? "s" : ""}
-        </span>
-        <span style={{ fontSize: 11, background: "#dcfce7", color: "#166534", padding: "2px 8px", borderRadius: 20, fontWeight: 600 }}>
-          Vuelve F{s.fechaVuelve}
-        </span>
-      </div>
-    );
-  }
-
-  function FilaHistorial({ s, badge, badgeBg, badgeColor }) {
-    return (
-      <Card key={s.docId} style={{ opacity: 0.75 }}>
-        <div style={{ padding: "11px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: 13, color: "#374151" }}>{s.jugadorNombre}</div>
-            <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 1 }}>
-              {s.clubNombre}{s.categoriaNombre ? ` · ${s.categoriaNombre}` : ""}
-              {" · "}F{s.fechaSancion} · {s.cantidadFechas} fecha{s.cantidadFechas !== 1 ? "s" : ""} · Vuelve F{s.fechaVuelve}
-            </div>
-          </div>
-          <span style={{ fontSize: 11, background: badgeBg, color: badgeColor, padding: "2px 8px", borderRadius: 20, fontWeight: 600, flexShrink: 0 }}>{badge}</span>
-          <button
-            onClick={() => deshacerCumplida(s)}
-            title="Deshacer — volver a activa"
-            style={{ background: "none", border: "1px solid #d1d5db", borderRadius: 6, color: "#6b7280", cursor: "pointer", fontSize: 11, fontWeight: 600, padding: "3px 8px", flexShrink: 0 }}>
-            ↩ Deshacer
-          </button>
-          <BtnDel onClick={() => setPendingDel(s)} />
-        </div>
-      </Card>
-    );
-  }
-
-  return (
-    <>
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <BtnAccion onClick={() => setModal(true)}>+ Sanción</BtnAccion>
-      </div>
-
-      {!cargando && (clubesConSancion.length > 0 || catsConSancion.length > 0) && (
-        <Card>
-          <div style={{ padding: "10px 14px", display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {clubesConSancion.length > 0 && (
-              <select value={filtroClub} onChange={e => setFiltroClub(e.target.value)}
-                style={{ flex: 1, minWidth: 120, border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 10px", fontSize: 12, color: filtroClub ? "#111827" : "#9ca3af", background: "#f0fdf4", outline: "none" }}>
-                <option value="">Todos los clubes</option>
-                {clubesConSancion.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-              </select>
-            )}
-            {catsConSancion.length > 0 && (
-              <select value={filtroCat} onChange={e => setFiltroCat(e.target.value)}
-                style={{ flex: 1, minWidth: 120, border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 10px", fontSize: 12, color: filtroCat ? "#111827" : "#9ca3af", background: "#f0fdf4", outline: "none" }}>
-                <option value="">Todas las categorías</option>
-                {catsConSancion.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-              </select>
-            )}
-          </div>
-        </Card>
-      )}
-
-      {cargando ? <Spinner /> : (
-        <>
-          {/* ── Activos ── */}
-          <SeccionLabel>Activos</SeccionLabel>
-          {activos.length === 0
-            ? <EmptyState emoji="✅" titulo="Sin sancionados activos" descripcion="No hay jugadores con suspensiones pendientes" />
-            : activos.map(s => (
-              <Card key={s.docId}>
-                <div style={{ padding: "13px 16px" }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{s.jugadorNombre}</div>
-                      <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>
-                        {s.clubNombre}{s.categoriaNombre ? ` · ${s.categoriaNombre}` : ""}
-                      </div>
-                      <ChipsSancion s={s} />
-                    </div>
-                    <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                      <button
-                        onClick={() => marcarCumplida(s)}
-                        style={{ background: "#dcfce7", border: "none", borderRadius: 8, padding: "5px 10px", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#166534" }}>
-                        ✓ Cumplida
-                      </button>
-                      <BtnDel onClick={() => setPendingDel(s)} />
-                    </div>
-                  </div>
-                </div>
-              </Card>
-            ))
-          }
-
-          {/* ── Cumplidas automáticamente ── */}
-          {cumplAuto.length > 0 && (
-            <>
-              <SeccionLabel>Cumplidas automáticamente</SeccionLabel>
-              {cumplAuto.map(s => (
-                <FilaHistorial key={s.docId} s={s} badge="Auto ✓" badgeBg="#e0f2fe" badgeColor="#0369a1" />
-              ))}
-            </>
-          )}
-
-          {/* ── Cumplidas manualmente ── */}
-          {cumplManual.length > 0 && (
-            <>
-              <SeccionLabel>Cumplidas manualmente</SeccionLabel>
-              {cumplManual.map(s => (
-                <FilaHistorial key={s.docId} s={s} badge="Manual ✓" badgeBg="#f0fdf4" badgeColor="#166534" />
-              ))}
-            </>
-          )}
-        </>
-      )}
-
-      {modal && (
-        <ModalNuevaSancion
-          zonaRef={zonaRef}
-          ligaId={ligaId}
-          clubes={clubes}
-          categorias={categorias}
-          onGuardar={() => { setModal(false); cargar(); }}
-          onClose={() => setModal(false)}
-        />
-      )}
-      {pendingDel && (
-        <ConfirmModal
-          mensaje={`Eliminás la sanción de "${pendingDel.jugadorNombre}".`}
-          onConfirmar={confirmarEliminar}
-          onCancelar={() => setPendingDel(null)}
-        />
-      )}
-    </>
-  );
-}
-
-function ModalNuevaSancion({ zonaRef, ligaId, clubes, categorias, onGuardar, onClose }) {
-  const [dni,           setDni]           = useState("");
-  const [jugador,       setJugador]       = useState(null);
-  const [buscando,      setBuscando]      = useState(false);
-  const [errBusqueda,   setErrBusqueda]   = useState("");
-  const [cantFechas,    setCantFechas]    = useState("1");
-  const [fechaSancion,  setFechaSancion]  = useState("1");
-  const [guardando,     setGuardando]     = useState(false);
-
-  async function buscarJugador() {
-    const dniBuscar = dni.trim();
-    if (!dniBuscar) return;
-    setBuscando(true);
-    setErrBusqueda("");
-    setJugador(null);
-    try {
-      const q    = query(collection(db, "ligas", ligaId, "jugadores"), where("dni", "==", dniBuscar));
-      const snap = await getDocs(q);
-      if (snap.empty) {
-        setErrBusqueda("No se encontró ningún jugador con ese DNI");
-      } else {
-        setJugador({ docId: snap.docs[0].id, ...snap.docs[0].data() });
-      }
-    } catch (e) {
-      setErrBusqueda("Error al buscar: " + e.message);
-    } finally {
-      setBuscando(false);
-    }
-  }
-
-  async function guardar() {
-    if (!jugador) return;
-    setGuardando(true);
-    try {
-      const club = clubes.find(c => c.docId === jugador.clubId);
-      const cat  = categorias.find(c => c.docId === jugador.categoriaId);
-      const cant = Math.max(1, parseInt(cantFechas) || 1);
-      const fsan = Math.max(1, parseInt(fechaSancion) || 1);
-      await addDoc(collection(zonaRef, "suspensiones"), {
-        jugadorDocId:   jugador.docId,
-        jugadorDni:     dni.trim(),
-        jugadorNombre:  `${jugador.apellido}, ${jugador.nombre}`,
-        clubId:         jugador.clubId   || "",
-        clubNombre:     club?.nombre     || "",
-        categoriaId:    jugador.categoriaId || "",
-        categoriaNombre: cat?.nombre    || "",
-        cantidadFechas: cant,
-        fechaSancion:   fsan,
-        fechaVuelve:    fsan + cant + 1,
-        cumplida:       false,
-        creadoEn:       Date.now(),
-      });
-      onGuardar();
-    } catch (e) {
-      setErrBusqueda("Error al guardar: " + e.message);
-    } finally {
-      setGuardando(false);
-    }
-  }
-
-  const fechaVuelvePreview = (Math.max(1, parseInt(fechaSancion) || 1)) + (Math.max(1, parseInt(cantFechas) || 1)) + 1;
-
-  return (
-    <Modal titulo="Nueva Sanción" onClose={onClose}>
-      <Campo label="DNI del jugador">
-        <div style={{ display: "flex", gap: 8 }}>
-          <InputAdmin
-            placeholder="12345678"
-            value={dni}
-            onChange={e => { setDni(e.target.value); setJugador(null); setErrBusqueda(""); }}
-            onKeyDown={e => e.key === "Enter" && buscarJugador()}
-            style={{ flex: 1 }}
-          />
-          <button
-            onClick={buscarJugador}
-            disabled={buscando || !dni.trim()}
-            style={{ background: "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "0 14px", cursor: "pointer", fontSize: 13, fontWeight: 700, flexShrink: 0, opacity: buscando || !dni.trim() ? 0.5 : 1 }}>
-            {buscando ? "..." : "Buscar"}
-          </button>
-        </div>
-      </Campo>
-
-      {errBusqueda && <div style={{ color: "#dc2626", fontSize: 13 }}>{errBusqueda}</div>}
-
-      {jugador && (
-        <div style={{ background: "#f0fdf4", borderRadius: 10, padding: "10px 14px" }}>
-          <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{jugador.apellido}, {jugador.nombre}</div>
-          <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>
-            {clubes.find(c => c.docId === jugador.clubId)?.nombre || "—"}
-            {categorias.find(c => c.docId === jugador.categoriaId)?.nombre ? ` · ${categorias.find(c => c.docId === jugador.categoriaId)?.nombre}` : ""}
-          </div>
-        </div>
-      )}
-
-      <Campo label="Fecha del fixture en que fue sancionado">
-        <InputAdmin
-          type="number" min="1"
-          value={fechaSancion}
-          onChange={e => setFechaSancion(e.target.value)}
-        />
-      </Campo>
-
-      <Campo label="Fechas de suspensión">
-        <InputAdmin
-          type="number" min="1"
-          value={cantFechas}
-          onChange={e => setCantFechas(e.target.value)}
-        />
-      </Campo>
-
-      <div style={{ background: "#f0fdf4", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "#166534", fontWeight: 600 }}>
-        Vuelve a jugar en la fecha {fechaVuelvePreview}
-      </div>
-
-      <BtnPrimary onClick={guardar} disabled={!jugador || guardando} fullWidth>
-        {guardando ? "Guardando..." : "Guardar sanción"}
-      </BtnPrimary>
-    </Modal>
-  );
-}
-
 // ══════════════════════════════════════════════════════════════════════════════
 // ── Play Off ─────────────────────────────────────────────────────────────────
 

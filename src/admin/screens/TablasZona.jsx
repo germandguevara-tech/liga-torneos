@@ -214,7 +214,10 @@ export function ListaDescuentos({ sanciones, wo, clubes, puedeSancionar, onAgreg
 
 // ── Detalle de un club ───────────────────────────────────────────────────────────
 export function DetalleClubModal({ fila, posicion, partidos, sanciones, wo, nombreCat, ancho, onClose }) {
-  const lista = partidosDelClub(partidos, fila.docId);
+  // Los partidos y las fechas en que quedó libre (una sola vez por fecha, aunque haya varias categorías)
+  const libres = [...new Map(partidos.filter(p => p.esLibre && p.localId === fila.docId).map(p => [p.jornada, { ...p, libre: true }])).values()];
+  const lista = [...partidosDelClub(partidos, fila.docId), ...libres]
+    .sort((a, b) => (a.jornada ?? 0) - (b.jornada ?? 0) || (a.libre ? 1 : 0) - (b.libre ? 1 : 0));
   const varias = new Set(lista.map(p => p.catId).filter(Boolean)).size > 1;
   const mios = sanciones.filter(s => s.clubId === fila.docId);
   const misWO = wo.filter(d => d.clubId === fila.docId);
@@ -238,6 +241,14 @@ export function DetalleClubModal({ fila, posicion, partidos, sanciones, wo, nomb
         {lista.length === 0 && <div style={{ fontSize: 12, color: "#9ca3af" }}>Sin partidos.</div>}
         <div style={{ display: "flex", flexDirection: "column" }}>
           {lista.map(p => {
+            if (p.libre) return (
+              <div key={"libre" + p.jornada} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 2px", borderTop: "1px solid #f0fdf4", fontSize: 13, color: "#9ca3af" }}>
+                <span style={{ width: 62, flexShrink: 0, fontSize: 12 }}>
+                  Fecha {p.jornada}{p.fecha ? <span style={{ display: "block", fontSize: 10 }}>{fechaCorta(p.fecha)}</span> : null}
+                </span>
+                <span style={{ flex: 1, fontStyle: "italic" }}>Libre</span>
+              </div>
+            );
             const rival = p.esLocal ? p.visitanteNombre : p.localNombre;
             return (
               <div key={(p.catId || "") + p.docId} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 2px", borderTop: "1px solid #f0fdf4", fontSize: 13 }}>
@@ -245,7 +256,7 @@ export function DetalleClubModal({ fila, posicion, partidos, sanciones, wo, nomb
                   Fecha {p.jornada}{p.fecha ? <span style={{ display: "block", fontSize: 10 }}>{fechaCorta(p.fecha)}</span> : null}
                 </span>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  <span style={{ fontSize: 11, color: "#9ca3af" }}>{p.esLocal ? "vs" : "en"}</span> <b style={{ fontWeight: 600 }}>{rival}</b>
+                  <span title={p.esLocal ? "Local" : "Visitante"} style={{ display: "inline-block", width: 18, textAlign: "center", fontSize: 10, fontWeight: 800, borderRadius: 4, padding: "1px 0", marginRight: 6, background: p.esLocal ? "#dcfce7" : "#f3f4f6", color: p.esLocal ? "#15803d" : "#6b7280" }}>{p.esLocal ? "L" : "V"}</span><b style={{ fontWeight: 600 }}>{rival}</b>
                   {varias && nombreCat?.(p.catId) && <span style={{ fontSize: 11, color: "#6b7280" }}> · {nombreCat(p.catId)}</span>}
                   {p.esInterzonal && <span style={{ fontSize: 10, color: "#1d4ed8", fontWeight: 700 }}> · Interzonal</span>}
                   {p.wo && <span style={{ fontSize: 10, color: "#b45309", fontWeight: 700 }}> · W.O.</span>}

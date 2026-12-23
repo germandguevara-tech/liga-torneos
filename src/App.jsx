@@ -1874,9 +1874,10 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
     ...(mostrarAcumulada ? [{ id: "__acumulada__", label: "Tabla Acumulada" }] : []),
   ];
   const esResumen    = catSel === "__general__" || catSel === "__acumulada__";
-  const tabsBase     = esElimClub ? TABS_ELIM_CLUB
+  const ocultas      = zona.pestanasOcultas || [];   // las que se apagaron en Reglas
+  const tabsBase     = (esElimClub ? TABS_ELIM_CLUB
     : esCopaClub ? TABS_COPA_CLUB.filter(t => t !== "Play Off" || zona.playoffPublicado)
-    : esElim ? TABS_ELIM : esCopa ? TABS_COPA : TABS_LIGA;
+    : esElim ? TABS_ELIM : esCopa ? TABS_COPA : TABS_LIGA).filter(t => !ocultas.includes(t));
   const sinTabla     = !esCopaClub && !esElimClub && !esResumen && categoriasFixture.some(c => c.docId === catSel && !c.visible);
   const tabsVisibles = (!esCopaClub && !esElimClub && esResumen) ? ["Posiciones"]
     : sinTabla ? tabsBase.filter(t => t !== "Posiciones") : tabsBase;

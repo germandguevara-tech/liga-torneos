@@ -16,6 +16,14 @@ import { TabPlayOff } from "./PlayOffZona";
 import { ElegirZonasLiga } from "./ZonasLiga";
 import { useAncho, ElegirTabla, TablaPosicionesTablas, ListaDescuentos, DetalleClubModal, descuentosWO } from "./TablasZona";
 
+// Pestañas del sitio que se pueden ocultar, y en qué tipos de zona existen
+const PESTANAS_OPCIONALES = [
+  { id: "Fair Play",   icono: "🟨", tipos: ["liga"] },
+  { id: "Goleadores",  icono: "⚽", tipos: ["liga", "copa", "copa_club", "elim_club"] },
+  { id: "Vallas",      icono: "🧤", tipos: ["liga"] },
+  { id: "Sancionados", icono: "🚫", tipos: ["liga", "copa", "elim", "copa_club"] },
+];
+
 export default function ZonaAdmin(props) {
   // Las partes de adentro de la zona preguntan los permisos de esta liga
   return (
@@ -64,6 +72,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     amarillasPlayoffDeCero:     zona.amarillasPlayoffDeCero     ?? false,
     amarillasZonas:             zona.amarillasZonas             || [],
     golesZonas:                 zona.golesZonas                 || [],
+    pestanasOcultas:            zona.pestanasOcultas            || [],
   });
   const [guardandoConfig, setGuardandoConfig] = useState(false);
 
@@ -566,6 +575,26 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
               </Card>
             </>
           )}
+
+          <SeccionLabel>Pestañas del sitio</SeccionLabel>
+          <Card>
+            <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ fontSize: 11, color: "#9ca3af", lineHeight: 1.4 }}>
+                Las que apagues no se ven en el sitio. No se borra nada: los datos se siguen cargando y el panel sigue controlando las sanciones.
+              </div>
+              {PESTANAS_OPCIONALES.filter(p => p.tipos.includes(config.tipo)).map(p => {
+                const visible = !config.pestanasOcultas.includes(p.id);
+                return (
+                  <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Switch value={visible} onChange={v => setConfig(c => ({ ...c,
+                      pestanasOcultas: v ? c.pestanasOcultas.filter(x => x !== p.id) : [...c.pestanasOcultas, p.id] }))} />
+                    <span style={{ flex: 1, fontSize: 13, color: visible ? "#111827" : "#9ca3af" }}>{p.icono} {p.id}</span>
+                    {!visible && <span style={{ fontSize: 11, color: "#9ca3af" }}>Oculta</span>}
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
 
           <SeccionLabel>Tarjeta azul</SeccionLabel>
           <Card>

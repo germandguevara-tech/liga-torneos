@@ -162,14 +162,112 @@ export async function cargarImagenes({ cfg, clubes }) {
   return { escudos, logo };
 }
 
+// ── Resultados de todas las categorías ──────────────────────────────────────
+// Lo que va en cada casillero: { gl, gv, wo } si se jugó, o { txt } si no
+export function celdaResultado(p, invertido) {
+  if (!p) return { txt: "–" };
+  if (p.jugado) {
+    if (p.perdidoAmbos) return { txt: "W-W" };
+    const g = [p.golesLocal ?? 0, p.golesVisitante ?? 0];
+    return { gl: g[invertido ? 1 : 0], gv: g[invertido ? 0 : 1], wo: !!p.wo };
+  }
+  if (p.postergado) return { txt: "Post." };
+  if (p.fechaReprogramada) return { txt: p.fechaReprogramada.split("-").slice(1).reverse().join("/") };
+  return { txt: "–" };
+}
+
+// Una tarjeta por cruce, con el resultado de cada categoría abajo (el que perdió, más apagado)
+function dibujarTarjetas(ctx, { filas, cats, y, lugar, historia, club, escudos, e, letraVs, acento, X, W }) {
+  const porRenglon = cats.length > 12 ? Math.ceil(cats.length / 2) : cats.length, renglones = Math.ceil(cats.length / porRenglon);
+  const paso = Math.min((historia ? 170 : 142) + (renglones - 1) * 62, lugar / Math.max(1, filas.length));
+  const fila = paso - Math.min(13, paso * 0.1), aire = fila * 0.07;
+  const cabeza = (fila - aire * 2) * (renglones > 1 ? 0.3 : 0.42), sepC = 7;
+  const altoC = (fila - aire * 2 - cabeza - sepC * (renglones - 1)) / renglones;
+  const r = cabeza * 0.46, x0 = X + 18, w = (W - 36 - sepC * (porRenglon - 1)) / porRenglon, cx = X + W / 2;
+  const tono = contraste(acento, e.vs) >= 3 ? acento : letraVs;
+  y += Math.max(0, (lugar - paso * filas.length) / 2) * (historia ? 0.6 : 1);
+  filas.forEach(p => {
+    const L = club(p.localId, p.localNombre), V = club(p.visitanteId, p.visitanteNombre), cy = y + aire + cabeza / 2 - 1;
+    ctx.fillStyle = e.fila; caja(ctx, X, y, W, fila, Math.min(16, fila / 4));
+    [[L, x0 + r], [V, X + W - 18 - r]].forEach(([c, x]) => {
+      if (e.oscura) { ctx.fillStyle = BLANCO; ctx.beginPath(); ctx.arc(x, cy, r + 2, 0, Math.PI * 2); ctx.fill(); }
+      dibujarEscudo(ctx, c, escudos.get(c.docId || c.nombre), x, cy, r);
+    });
+    const tam = Math.round(Math.min(32, cabeza * 0.62)), max = W / 2 - 18 - r * 2 - 14 - 36;
+    ctx.textBaseline = "middle"; ctx.fillStyle = e.letra;
+    ctx.textAlign = "left";  ctx.fillText(textoAjustado(ctx, L.nombre || "", max, 800, tam, 16), x0 + r * 2 + 14, cy);
+    ctx.textAlign = "right"; ctx.fillText(textoAjustado(ctx, V.nombre || "", max, 800, tam, 16), X + W - 18 - r * 2 - 14, cy);
+    ctx.textAlign = "center"; ctx.globalAlpha = 0.6; ctx.font = `700 ${Math.round(tam * 0.75)}px ${FUENTE}`; ctx.fillText("vs", cx, cy); ctx.globalAlpha = 1;
+    p.celdas.forEach((c, i) => {
+      const x = x0 + (i % porRenglon) * (w + sepC), yC = y + aire + cabeza + Math.floor(i / porRenglon) * (altoC + sepC), m = x + w / 2;
+      ctx.fillStyle = e.vs; caja(ctx, x, yC, w, altoC, Math.min(9, altoC / 4), e.sesgo ? 7 : 0);
+      ctx.fillStyle = tono;
+      ctx.fillText(textoAjustado(ctx, cats[i] + (c.wo ? " · W.O." : ""), w - 12, 800, Math.round(altoC * 0.32), 9), m, yC + altoC * 0.24);
+      ctx.fillStyle = letraVs;
+      const yG = yC + altoC * 0.67;
+      if (c.txt) { ctx.fillText(textoAjustado(ctx, c.txt, w - 10, 800, Math.round(altoC * 0.42), 10), m, yG); return; }
+      const t = Math.round(Math.min(altoC * 0.54, w * 0.36));
+      ctx.font = `900 ${t}px ${FUENTE}`; ctx.fillText("-", m, yG);
+      [[c.gl, c.gv, "right", -1], [c.gv, c.gl, "left", 1]].forEach(([g, otro, lado, s]) => {
+        ctx.textAlign = lado; ctx.globalAlpha = g < otro ? 0.6 : 1;
+        ctx.fillText(String(g), m + s * t * 0.27, yG);
+      });
+      ctx.textAlign = "center"; ctx.globalAlpha = 1;
+    });
+    y += paso;
+  });
+  return y;
+}
+
+// Una planilla: dos renglones por cruce y una columna por categoría, con el ganador resaltado
+function dibujarGrilla(ctx, { filas, cats, y, lugar, historia, club, escudos, acento, X, W }) {
+  const wCat = Math.min(140, (W - (cats.length > 8 ? 300 : 370)) / cats.length), wNom = W - wCat * cats.length;
+  const cab = Math.min(56, lugar * 0.07), sep = Math.min(8, lugar * 0.008);
+  const h = Math.min(historia ? 68 : 60, (lugar - cab) / Math.max(1, filas.length) / 2 - sep / 2), r = h * 0.36;
+  const total = cab + filas.length * (h * 2 + sep);
+  y += Math.max(0, (lugar - total) / 2) * (historia ? 0.6 : 1);
+  const claro = mezclar(acento, BLANCO, 0.78);
+  ctx.textBaseline = "middle"; ctx.textAlign = "center";
+  ctx.fillStyle = acento; ctx.fillRect(X, y, W, cab);
+  ctx.fillStyle = textoSobre(acento);
+  cats.forEach((n, i) => ctx.fillText(textoAjustado(ctx, n, wCat - 8, 900, Math.round(cab * 0.5), 11), X + wNom + wCat * (i + 0.5), y + cab / 2));
+  y += cab;
+  filas.forEach(p => {
+    ctx.fillStyle = BLANCO; ctx.fillRect(X, y, W, h * 2);
+    [[p.localId, p.localNombre], [p.visitanteId, p.visitanteNombre]].forEach(([id, nombre], k) => {
+      const c = club(id, nombre), cy = y + h * (k + 0.5);
+      dibujarEscudo(ctx, c, escudos.get(c.docId || c.nombre), X + 14 + r, cy, r);
+      ctx.fillStyle = "#111827"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(textoAjustado(ctx, c.nombre || "", wNom - r * 2 - 38, 800, Math.round(Math.min(29, h * 0.5)), 15), X + r * 2 + 26, cy);
+    });
+    ctx.textAlign = "center";
+    p.celdas.forEach((c, i) => {
+      const x = X + wNom + wCat * i, m = x + wCat / 2;
+      if (c.txt) { ctx.fillStyle = "#92400e"; ctx.fillText(textoAjustado(ctx, c.txt, wCat - 8, 800, Math.round(h * 0.42), 11), m, y + h); }
+      else [[c.gl, c.gv], [c.gv, c.gl]].forEach(([g, otro], k) => {
+        const gana = g > otro, cy = y + h * (k + 0.5);
+        if (gana) { ctx.fillStyle = claro; ctx.fillRect(x, y + h * k, wCat, h); }
+        ctx.fillStyle = gana ? "#111827" : "#6b7280"; ctx.font = `${gana ? 900 : 600} ${Math.round(h * 0.54)}px ${FUENTE}`;
+        const chico = c.wo && g < otro;
+        ctx.fillText(String(g), m, cy - (chico ? h * 0.12 : 0));
+        if (chico) { ctx.fillStyle = "#92400e"; ctx.font = `800 ${Math.round(h * 0.26)}px ${FUENTE}`; ctx.fillText("W.O.", m, cy + h * 0.31); }
+      });
+      ctx.fillStyle = "#e5e7eb"; ctx.fillRect(x, y, 1.5, h * 2);
+    });
+    y += h * 2 + sep;
+  });
+  return y;
+}
+
 // ── Flyer ───────────────────────────────────────────────────────────────────
 // partidos: los de la fecha (con libres). conResultados: muestra el marcador de los jugados.
 // ocultar: partes que no van ("liga", "categoria", "zona", "torneo", "dia", "libre", "sitio").
+// resultados: { tipo: "cruces" | "grilla", cats } muestra todas las categorías (cada partido trae sus celdas).
 // fondo: imagen propia (opcional) y oscurecer (0 a 0.8), para que se lea lo de arriba.
-export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, partidos, clubes, imagenes, conResultados, fondo, oscurecer = 0.55, ocultar = [], ...datos }) {
+export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, partidos, clubes, imagenes, conResultados, resultados, fondo, oscurecer = 0.55, ocultar = [], ...datos }) {
   const va = parte => !ocultar.includes(parte);
   const categoria = va("categoria") && datos.categoria, dominio = va("sitio") && datos.dominio;
-  const lugarTorneo = [va("zona") && datos.zona, va("torneo") && datos.torneo].filter(Boolean).join(" · ");
+  const lugarTorneo = [resultados && "Resultados", va("zona") && datos.zona, va("torneo") && datos.torneo].filter(Boolean).join(" · ");
   const alto = (TAMANOS.find(t => t.id === tamano) || TAMANOS[0]).alto;
   const historia = tamano === "historia";
   canvas.width = ANCHO; canvas.height = alto;
@@ -187,7 +285,9 @@ export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, parti
   // Medidas: arriba el encabezado, en el medio los partidos y abajo el sitio.
   // En la historia se deja libre arriba y abajo, donde Instagram pone sus botones.
   const margen = historia ? 190 : 44, pie = historia ? 230 : 84;
-  const altoEnc = (va("liga") ? 104 : 0) + (titulo ? 134 : 0) + (categoria ? 104 : 0) + (lugarTorneo ? 52 : 0) + (conDia ? 58 : 0);
+  // Con todos los resultados el título va más chico, para que entren números más grandes
+  const altoTit = resultados && !historia ? 100 : 134;
+  const altoEnc = (va("liga") ? 104 : 0) + (titulo ? altoTit : 0) + (categoria ? 104 : 0) + (lugarTorneo ? 52 : 0) + (conDia ? 58 : 0);
   const yFilas = margen + altoEnc + 34;
   const altoAbajo = (libres.length ? 54 : 0) + (texto ? 62 : 0);
   const lugar = alto - pie - yFilas - altoAbajo - 10;
@@ -210,6 +310,7 @@ export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, parti
     vs:    diseno === "claro" || oscura ? vivo : color,
     sesgo: diseno === "diagonal" ? 26 : 0,
     radio: diseno === "claro" ? 14 : 20,
+    oscura,
   };
   if (diseno === "claro") e.vs = contraste(color, BLANCO) >= 3 ? color : "#111827";
   const letraVs = textoSobre(e.vs);
@@ -238,8 +339,8 @@ export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, parti
 
   ctx.textAlign = "center"; ctx.fillStyle = letra;
   if (titulo) {
-    ctx.fillText(textoAjustado(ctx, titulo.toUpperCase(), ANCHO - 100, 900, 132, 36), ANCHO / 2, y + 66);
-    y += 134;
+    ctx.fillText(textoAjustado(ctx, titulo.toUpperCase(), ANCHO - 100, 900, altoTit - 2, 36), ANCHO / 2, y + altoTit / 2 - 1);
+    y += altoTit;
   }
 
   if (categoria) {
@@ -263,36 +364,44 @@ export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, parti
 
   sombra(false);
 
-  // ── Partidos ── (si son pocos, centrados en el lugar que queda)
-  y = yFilas + Math.max(0, (lugar - paso * reales.length) / 2) * (historia ? 0.6 : 1);
-  const X = 46, W = ANCHO - X * 2, r = Math.min(46, fila * 0.4), centro = ANCHO / 2;
-  const tamNombre = Math.min(36, Math.max(22, fila * 0.34)), wVs = 124, bordeEsc = X + e.sesgo + 18 + r;
-  reales.forEach(p => {
-    const L = club(p.localId, p.localNombre), V = club(p.visitanteId, p.visitanteNombre), cy = y + fila / 2;
-    ctx.fillStyle = e.fila; caja(ctx, X, y, W, fila, Math.min(e.radio, fila / 3), e.sesgo);
-    if (diseno === "claro") { ctx.fillStyle = conAlfa(color, 0.9); ctx.fillRect(X, y + fila - 3, W, 3); }
-    [[L, bordeEsc], [V, ANCHO - bordeEsc]].forEach(([c, x]) => {
-      if (oscura) { ctx.fillStyle = BLANCO; ctx.beginPath(); ctx.arc(x, cy, r + 4, 0, Math.PI * 2); ctx.fill(); }
-      dibujarEscudo(ctx, c, escudos.get(c.docId || c.nombre), x, cy, r);
-    });
-    const max = centro - wVs / 2 - 14 - (bordeEsc + r + 16);
-    ctx.fillStyle = e.letra; ctx.textBaseline = "middle";
-    ctx.textAlign = "left";  nombreClub(ctx, L.nombre || "", bordeEsc + r + 16, cy, max, tamNombre, fila);
-    ctx.textAlign = "right"; nombreClub(ctx, V.nombre || "", ANCHO - bordeEsc - r - 16, cy, max, tamNombre, fila);
+  const X = 46, W = ANCHO - X * 2;
+  if (resultados) {
+    const medidas = { filas: reales, cats: resultados.cats, y: yFilas, lugar, historia, club, escudos, e, letraVs, acento, X, W };
+    y = resultados.tipo === "grilla" ? dibujarGrilla(ctx, medidas) : dibujarTarjetas(ctx, medidas);
+  } else dibujarPartidos();
 
-    // Centro: "VS", el resultado o el aviso de que cambió el día
-    const jugado = conResultados && p.jugado;
-    const aviso = jugado ? (p.wo ? "W.O." : "") : p.postergado ? "Postergado"
-      : p.fechaReprogramada ? dia(p.fechaReprogramada) : p.fecha && p.fecha !== diaFecha ? dia(p.fecha) : "";
-    const hc = Math.min(64, fila * 0.62);
-    ctx.fillStyle = e.vs; caja(ctx, centro - wVs / 2, cy - hc / 2, wVs, hc, 12, e.sesgo ? 14 : 0);
-    ctx.fillStyle = letraVs; ctx.textAlign = "center";
-    const principal = jugado ? (p.perdidoAmbos ? "W-W" : `${p.golesLocal}-${p.golesVisitante}`) : "VS";
-    ctx.font = `900 ${Math.round(hc * (aviso ? 0.44 : jugado ? 0.62 : 0.54))}px ${FUENTE}`;
-    ctx.fillText(principal, centro, cy + 1 - (aviso ? hc * 0.2 : 0));
-    if (aviso) { ctx.fillText(textoAjustado(ctx, aviso, wVs - 16, 700, Math.round(hc * 0.32), 11), centro, cy + hc * 0.25); }
-    y += paso;
-  });
+  // ── Partidos ── (si son pocos, centrados en el lugar que queda)
+  function dibujarPartidos() {
+    y = yFilas + Math.max(0, (lugar - paso * reales.length) / 2) * (historia ? 0.6 : 1);
+    const r = Math.min(46, fila * 0.4), centro = ANCHO / 2;
+    const tamNombre = Math.min(36, Math.max(22, fila * 0.34)), wVs = 124, bordeEsc = X + e.sesgo + 18 + r;
+    reales.forEach(p => {
+      const L = club(p.localId, p.localNombre), V = club(p.visitanteId, p.visitanteNombre), cy = y + fila / 2;
+      ctx.fillStyle = e.fila; caja(ctx, X, y, W, fila, Math.min(e.radio, fila / 3), e.sesgo);
+      if (diseno === "claro") { ctx.fillStyle = conAlfa(color, 0.9); ctx.fillRect(X, y + fila - 3, W, 3); }
+      [[L, bordeEsc], [V, ANCHO - bordeEsc]].forEach(([c, x]) => {
+        if (oscura) { ctx.fillStyle = BLANCO; ctx.beginPath(); ctx.arc(x, cy, r + 4, 0, Math.PI * 2); ctx.fill(); }
+        dibujarEscudo(ctx, c, escudos.get(c.docId || c.nombre), x, cy, r);
+      });
+      const max = centro - wVs / 2 - 14 - (bordeEsc + r + 16);
+      ctx.fillStyle = e.letra; ctx.textBaseline = "middle";
+      ctx.textAlign = "left";  nombreClub(ctx, L.nombre || "", bordeEsc + r + 16, cy, max, tamNombre, fila);
+      ctx.textAlign = "right"; nombreClub(ctx, V.nombre || "", ANCHO - bordeEsc - r - 16, cy, max, tamNombre, fila);
+
+      // Centro: "VS", el resultado o el aviso de que cambió el día
+      const jugado = conResultados && p.jugado;
+      const aviso = jugado ? (p.wo ? "W.O." : "") : p.postergado ? "Postergado"
+        : p.fechaReprogramada ? dia(p.fechaReprogramada) : p.fecha && p.fecha !== diaFecha ? dia(p.fecha) : "";
+      const hc = Math.min(64, fila * 0.62);
+      ctx.fillStyle = e.vs; caja(ctx, centro - wVs / 2, cy - hc / 2, wVs, hc, 12, e.sesgo ? 14 : 0);
+      ctx.fillStyle = letraVs; ctx.textAlign = "center";
+      const principal = jugado ? (p.perdidoAmbos ? "W-W" : `${p.golesLocal}-${p.golesVisitante}`) : "VS";
+      ctx.font = `900 ${Math.round(hc * (aviso ? 0.44 : jugado ? 0.62 : 0.54))}px ${FUENTE}`;
+      ctx.fillText(principal, centro, cy + 1 - (aviso ? hc * 0.2 : 0));
+      if (aviso) { ctx.fillText(textoAjustado(ctx, aviso, wVs - 16, 700, Math.round(hc * 0.32), 11), centro, cy + hc * 0.25); }
+      y += paso;
+    });
+  }
 
   // ── Libre, texto propio y sitio ──
   sombra(true);

@@ -5,7 +5,7 @@ import { Modal, BtnPrimary, Campo, InputAdmin, SelectAdmin, Spinner } from "../A
 import { Chip } from "./FixturePorCruce";
 import { useAncho } from "./TablasZona";
 import { compartirCanvas, nombreArchivo } from "../../compartir";
-import { cargarImagenes, dibujarFlyer, DISENOS, TAMANOS } from "../../flyer";
+import { cargarImagenes, celdaResultado, dibujarFlyer, DISENOS, TAMANOS } from "../../flyer";
 
 // Arma el flyer de una fecha para las redes. Solo lee los partidos: no guarda ni cambia nada.
 // El fondo propio se usa acá y no se sube a ningún lado.
@@ -31,14 +31,31 @@ function unoPorCruce(partidos, categorias) {
   return [...mapa.values()];
 }
 
+// Cada cruce con lo que pasó en cada categoría. Se busca por los clubes, y si en una categoría
+// la localía está al revés, se dan vuelta los goles.
+function conCeldas(lista, partidos, categorias) {
+  return lista.map(p => p.esLibre ? p : { ...p, celdas: categorias.map(c => {
+    const suyos = (partidos[c.docId] || []).filter(x => !x.esLibre);
+    const igual = suyos.find(x => x.localId === p.localId && x.visitanteId === p.visitanteId);
+    const alReves = !igual && suyos.find(x => x.localId === p.visitanteId && x.visitanteId === p.localId);
+    return celdaResultado(igual || alReves, !!alReves);
+  }) });
+}
+
+// Solo con "Todas las categorías"
+const MODOS = [["partidos", "Partidos"], ["cruces", "Resultados por cruce"], ["grilla", "Resultados en grilla"]];
+
 export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categorias, clubes, partidos, catInicial, onClose }) {
   const ancho = useAncho();
   const canvasRef = useRef(null);
+  const relojRef = useRef(null);
+  const [copiado, setCopiado] = useState(false);
   const [datos,     setDatos]     = useState(null);   // liga, zona, torneo e imágenes
   const [error,     setError]     = useState("");
   const [diseno,    setDiseno]    = useState("cancha");
   const [tamano,    setTamano]    = useState("post");
   const [cat,       setCat]       = useState(categorias.length === 1 ? categorias[0].docId : catInicial);
+  const [modo,      setModo]      = useState("partidos");
   const [conCat,    setConCat]    = useState(cat !== "todas");
   const [ocultos,   setOcultos]   = useState(leerOcultos);
   const [titulo,    setTitulo]    = useState(`Fecha ${jornada}`);
@@ -49,6 +66,7 @@ export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categori
 
   const lista = useMemo(() => (cat === "todas" ? unoPorCruce(partidos, categorias) : [...(partidos[cat] || [])])
     .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0)), [cat, partidos, categorias]);
+  const resultados = useMemo(() => cat === "todas" && modo !== "partidos" ? { tipo: modo, cats: categorias.map(c => c.nombre || "") } : null, [cat, modo, categorias]);
 
   useEffect(() => {
     let vivo = true;
@@ -74,10 +92,11 @@ export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categori
 
   useEffect(() => {
     if (!datos || !canvasRef.current) return;
-    dibujarFlyer(canvasRef.current, { ...datos, diseno, tamano, titulo: titulo.trim(), texto: texto.trim(), partidos: lista,
+    dibujarFlyer(canvasRef.current, { ...datos, diseno, tamano, titulo: titulo.trim(), texto: texto.trim(), resultados,
+      partidos: resultados ? conCeldas(lista, partidos, categorias) : lista,
       categoria: cat === "todas" ? "Todas las categorías" : categorias.find(c => c.docId === cat)?.nombre,
       ocultar: conCat ? ocultos : [...ocultos, "categoria"], conResultados: cat !== "todas", fondo: fondo?.img, oscurecer: oscurecer / 100 });
-  }, [datos, diseno, tamano, titulo, texto, lista, cat, categorias, conCat, ocultos, fondo, oscurecer]);
+  }, [datos, diseno, tamano, titulo, texto, lista, partidos, resultados, cat, categorias, conCat, ocultos, fondo, oscurecer]);
 
   function elegirCat(id) { setCat(id); setConCat(id !== "todas"); }
   function tildar(parte, si) {
@@ -102,13 +121,26 @@ export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categori
     setSaliendo(true); setError("");
     try {
       const nombreCat = cat === "todas" ? "" : categorias.find(c => c.docId === cat)?.nombre;
-      const t = [titulo.trim(), datos.zona, nombreCat].filter(Boolean).join(" · ");
+      const t = [titulo.trim(), resultados && "Resultados", datos.zona, nombreCat].filter(Boolean).join(" · ");
       await compartirCanvas(canvasRef.current, { nombreArchivo: nombreArchivo(["flyer", t, tamano].join(" ")), titulo: t, url: `https://${datos.dominio}`, soloDescargar });
     } catch (e) { setError("No se pudo guardar el flyer: " + e.message); }
     finally { setSaliendo(false); }
   }
 
+  // En la compu: queda en el portapapeles, para pegarla en WhatsApp Web con Ctrl+V
+  async function copiar() {
+    setError("");
+    try {
+      const imagen = new Promise((ok, mal) => canvasRef.current.toBlob(b => b ? ok(b) : mal(new Error("sin imagen")), "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": imagen })]);
+      setCopiado(true);
+      clearTimeout(relojRef.current);
+      relojRef.current = setTimeout(() => setCopiado(false), 4000);
+    } catch { setError("El navegador no dejó copiar la imagen. Usá Descargar."); }
+  }
+
   const esCelu = window.matchMedia("(pointer: coarse)").matches && !!navigator.canShare;
+  const puedeCopiar = !esCelu && !!navigator.clipboard?.write && !!window.ClipboardItem;
   const chips = { display: "flex", gap: 6, flexWrap: "wrap" };
   const boton = { border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, padding: "8px 12px", fontSize: 12, fontWeight: 700, color: "#1a3a2a", cursor: "pointer" };
 
@@ -137,6 +169,11 @@ export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categori
                 <option value="todas">Todas las categorías</option>
                 {categorias.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
               </SelectAdmin>
+            </Campo>
+          )}
+          {categorias.length > 1 && cat === "todas" && (
+            <Campo label="Contenido">
+              <div style={chips}>{MODOS.map(([id, nombre]) => <Chip key={id} activo={modo === id} onClick={() => setModo(id)}>{nombre}</Chip>)}</div>
             </Campo>
           )}
           <div role="group" aria-label="Qué mostrar" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -175,8 +212,12 @@ export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categori
           {error && <div role="alert" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#dc2626", borderRadius: 10, padding: "10px 12px", fontSize: 13 }}>{error}</div>}
           <div style={{ display: "flex", gap: 8 }}>
             {esCelu && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={!datos || saliendo} onClick={() => sacar(false)}>Compartir</BtnPrimary></div>}
-            <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={!datos || saliendo} onClick={() => sacar(true)}>Descargar</BtnPrimary></div>
+            {puedeCopiar && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={!datos || saliendo} onClick={copiar}>{copiado ? "✓ Copiada" : "Copiar imagen"}</BtnPrimary></div>}
+            {puedeCopiar
+              ? <button style={{ ...boton, borderRadius: 10, fontSize: 13, padding: "10px 16px" }} disabled={!datos || saliendo} onClick={() => sacar(true)}>Descargar</button>
+              : <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={!datos || saliendo} onClick={() => sacar(true)}>Descargar</BtnPrimary></div>}
           </div>
+          {puedeCopiar && <div role="status" style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>{copiado ? "Lista: pegala en WhatsApp Web con Ctrl+V." : "Copiala y pegala en WhatsApp Web, sin descargar."}</div>}
         </div>
         {ancho && vista}
       </div>

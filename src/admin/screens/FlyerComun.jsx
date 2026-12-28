@@ -1,0 +1,115 @@
+// Partes que comparten las ventanas de flyers (FlyerModal y FlyerTablasModal)
+import { useState, useRef } from "react";
+import { BtnPrimary, Campo, Spinner } from "../AdminUI";
+import { compartirCanvas, nombreArchivo } from "../../compartir";
+import { PARTES } from "./flyerDatos";
+
+const boton = { border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, padding: "8px 12px", fontSize: 12, fontWeight: 700, color: "#1a3a2a", cursor: "pointer" };
+
+// sin: partes que no aplican. nombres: otro texto para alguna parte
+export function QueMostrar({ estado, sin = [], nombres = {} }) {
+  return (
+    <div role="group" aria-label="Qué mostrar" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: "#374151" }}>Qué mostrar</span>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))", gap: "8px 10px" }}>
+        {PARTES.filter(([id]) => !sin.includes(id)).map(([id, nombre]) => (
+          <label key={id} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13, color: "#111827", cursor: "pointer" }}>
+            <input type="checkbox" checked={id === "categoria" ? estado.conCat : !estado.ocultos.includes(id)} onChange={e => estado.tildar(id, e.target.checked)}
+              style={{ width: 17, height: 17, margin: 0, accentColor: "#1a3a2a", cursor: "pointer" }} />
+            {nombres[id] || nombre}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Imagen propia de fondo: se usa acá y no se sube a ningún lado
+export function FondoFlyer({ fondo, setFondo, oscurecer, setOscurecer, setError }) {
+  function elegir(e) {
+    const archivo = e.target.files?.[0];
+    e.target.value = "";
+    if (!archivo) return;
+    setError("");
+    const url = URL.createObjectURL(archivo), img = new Image();
+    img.onload = () => { setFondo({ img, nombre: archivo.name }); URL.revokeObjectURL(url); };
+    img.onerror = () => { URL.revokeObjectURL(url); setError("No se pudo abrir esa imagen. Probá con una foto JPG o PNG."); };
+    img.src = url;
+  }
+  return (
+    <Campo label="Fondo">
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <label style={boton}>
+          {fondo ? "Cambiar imagen" : "Usar una imagen mía"}
+          <input type="file" accept="image/*" onChange={elegir} style={{ display: "none" }} />
+        </label>
+        {fondo && <button style={{ ...boton, color: "#b91c1c", borderColor: "#fecaca" }} onClick={() => setFondo(null)}>Quitar</button>}
+        {fondo && <span style={{ fontSize: 11, color: "#6b7280", overflowWrap: "anywhere" }}>{fondo.nombre}</span>}
+      </div>
+      {fondo && (
+        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12, color: "#374151" }}>
+          Oscurecer
+          <input type="range" min="0" max="80" step="5" value={oscurecer} onChange={e => setOscurecer(Number(e.target.value))} style={{ flex: 1 }} />
+          <span style={{ width: 34, textAlign: "right" }}>{oscurecer}%</span>
+        </label>
+      )}
+    </Campo>
+  );
+}
+
+// Compartir (celular), Copiar imagen (compu) y Descargar
+export function BotonesFlyer({ canvasRef, listo, nombre, titulo, dominio, setError }) {
+  const [copiado, setCopiado] = useState(false);
+  const [saliendo, setSaliendo] = useState(false);
+  const relojRef = useRef(null);
+  const quieto = !listo || saliendo;
+
+  async function sacar(soloDescargar) {
+    setSaliendo(true); setError("");
+    try { await compartirCanvas(canvasRef.current, { nombreArchivo: nombreArchivo(nombre), titulo, url: `https://${dominio}`, soloDescargar }); }
+    catch (e) { setError("No se pudo guardar el flyer: " + e.message); }
+    finally { setSaliendo(false); }
+  }
+
+  // En la compu: queda en el portapapeles, para pegarla en WhatsApp Web con Ctrl+V
+  async function copiar() {
+    setError("");
+    try {
+      const imagen = new Promise((ok, mal) => canvasRef.current.toBlob(b => b ? ok(b) : mal(new Error("sin imagen")), "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": imagen })]);
+      setCopiado(true);
+      clearTimeout(relojRef.current);
+      relojRef.current = setTimeout(() => setCopiado(false), 4000);
+    } catch { setError("El navegador no dejó copiar la imagen. Usá Descargar."); }
+  }
+
+  const esCelu = window.matchMedia("(pointer: coarse)").matches && !!navigator.canShare;
+  const puedeCopiar = !esCelu && !!navigator.clipboard?.write && !!window.ClipboardItem;
+  return (
+    <>
+      <div style={{ display: "flex", gap: 8 }}>
+        {esCelu && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(false)}>Compartir</BtnPrimary></div>}
+        {puedeCopiar && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={copiar}>{copiado ? "✓ Copiada" : "Copiar imagen"}</BtnPrimary></div>}
+        {puedeCopiar
+          ? <button style={{ ...boton, borderRadius: 10, fontSize: 13, padding: "10px 16px" }} disabled={quieto} onClick={() => sacar(true)}>Descargar</button>
+          : <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(true)}>Descargar</BtnPrimary></div>}
+      </div>
+      {puedeCopiar && <div role="status" style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>{copiado ? "Lista: pegala en WhatsApp Web con Ctrl+V." : "Copiala y pegala en WhatsApp Web, sin descargar."}</div>}
+    </>
+  );
+}
+
+export function ErrorFlyer({ error }) {
+  return error ? <div role="alert" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#dc2626", borderRadius: 10, padding: "10px 12px", fontSize: 13 }}>{error}</div> : null;
+}
+
+export function VistaFlyer({ canvasRef, listo, error, titulo, ancho }) {
+  return (
+    <div style={{ background: "#f3f4f6", borderRadius: 12, padding: 10, display: "flex", justifyContent: "center", alignItems: "center", minHeight: 200 }}>
+      {!listo && !error && <Spinner />}
+      <canvas ref={canvasRef} role="img" aria-label={`Vista previa del flyer: ${titulo}`}
+        style={{ display: listo ? "block" : "none", maxWidth: "100%", maxHeight: ancho ? "66vh" : "52vh", borderRadius: 6 }} />
+    </div>
+  );
+}
+

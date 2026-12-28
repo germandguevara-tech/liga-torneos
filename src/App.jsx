@@ -3,7 +3,8 @@ import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
 import { leerPartidosCategoria } from "./partidosResumen";
 import { aplicarCabecera } from "./ligaActual";
-import { partidosDeZona, calcularSuspension, nombreFecha, datosDeOtrasZonas, dnisDe } from "./admin/sanciones";
+import { partidosDeZona, calcularSuspension, nombreFecha } from "./admin/sanciones";
+import { puestos, golesDeOtrosTorneos, calcularGoleadores } from "./utils/goleadores";
 import { resultadoCruce, puntosPierna, nombreCruce, textoOrigen, textoDia, clubDeOrigen } from "./admin/playoff";
 import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores, criteriosDeZona } from "./utils/tablaPosiciones";
 import { imagenTabla, imagenFecha, compartirCanvas, nombreArchivo } from "./compartir";
@@ -911,12 +912,7 @@ function TabFixture({ partidos, clubes, onVerPartido, ancho }) {
   return <FechasFixture partidos={partidos} clubes={clubes} onVerPartido={onVerPartido} ancho={ancho} />;
 }
 
-const normalTxt = t => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const puntosFairPlay = c => c.amarillas + c.azules * 2 + c.rojas * 3;
-
-// Tabla con lugares compartidos: los empatados llevan el mismo número
-const puestos = (lista, valor) => lista.map((x, i) => (i > 0 && valor(x) === valor(lista[i - 1]) ? null : i + 1))
-  .reduce((acc, n, i) => [...acc, n ?? acc[i - 1]], []);
 
 // Celda de club (escudo + nombre) para las tablas simples
 function CeldaClub({ club, ancho }) {
@@ -978,59 +974,20 @@ function TabFairPlay({ partidos, clubes, ancho }) {
   );
 }
 
-// Goleadores. Cuenta solo a los jugadores de los clubes de esta zona (en un interzonal no
-// suma el rival de la otra zona). Si en Reglas se eligió "Sumar los goles de otros torneos",
-// le suma a cada jugador (reconocido por DNI) sus goles en esos torneos, en la categoría
-// del mismo nombre. Un mismo partido no se cuenta dos veces (los interzonales están en las dos zonas).
+// Goleadores (el cálculo está en utils/goleadores.js, compartido con los flyers del panel)
 function TabGoleadores({ partidos, clubes, zona, ligaId, catNombre, ancho, onVerJugador }) {
-  const [externos, setExternos] = useState(null); // { dnis: Map, goles: [{ dni, docId, cantidad, zonaNombre }] }
+  const [externos, setExternos] = useState(null); // goles de otros torneos (ver golesDeOtrosTorneos)
   const rutas = zona?.golesZonas || [];
 
   useEffect(() => {
     if (!rutas.length || !ligaId) { setExternos(null); return; }
     let cancelado = false;
-    (async () => {
-      const otras = await datosDeOtrasZonas(ligaId, rutas, { soloPublicadas: true });
-      const deOtras = otras.flatMap(z => z.partidos
-        .filter(p => p.jugado && normalTxt(z.categorias.find(c => c.docId === p.catId)?.nombre) === normalTxt(catNombre))
-        .flatMap(p => (p.goles || []).filter(g => !g.enContra && g.jugadorId).map(g => ({ jugadorId: g.jugadorId, docId: `${p.catId}/${p.docId}`, cantidad: g.cantidad || 1, zonaNombre: z.nombre }))));
-      const propios = partidos.flatMap(p => (p.goles || []).map(g => g.jugadorId));
-      const dnis = await dnisDe(ligaId, [...propios, ...deOtras.map(g => g.jugadorId)]);
-      if (!cancelado) setExternos({ dnis, goles: deOtras.map(g => ({ ...g, dni: dnis.get(g.jugadorId) })).filter(g => g.dni) });
-    })().catch(() => {});
+    golesDeOtrosTorneos({ ligaId, rutas, partidos, categorias: [catNombre] })
+      .then(x => { if (!cancelado) setExternos(x); }).catch(() => {});
     return () => { cancelado = true; };
   }, [partidos, catNombre]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lista = useMemo(() => {
-    const ids = new Set(clubes.map(c => c.docId));
-    const mapa = {};
-    partidos.filter(p => p.jugado && Array.isArray(p.goles)).forEach(p => {
-      p.goles.forEach(g => {
-        if (g.enContra) return;   // el gol en contra no es de un jugador
-        const clubId = g.equipo === "local" ? p.localId : p.visitanteId;
-        if (!ids.has(clubId)) return;   // rival de otra zona en un interzonal
-        const key = `${g.jugadorId || normalTxt(g.nombre)}||${clubId}`;
-        if (!mapa[key]) mapa[key] = { nombre: g.nombre, jugadorId: g.jugadorId, clubId, aca: 0, otros: 0, deDonde: new Map(), partidos: new Set() };
-        mapa[key].aca += (g.cantidad || 1);
-        mapa[key].partidos.add(`${p.catId || ""}/${p.docId}`);
-        if (g.jugadorId && !mapa[key].jugadorId) mapa[key].jugadorId = g.jugadorId;
-      });
-    });
-    if (externos) {
-      for (const j of Object.values(mapa)) {
-        const dni = j.jugadorId && externos.dnis.get(j.jugadorId);
-        if (!dni) continue;
-        for (const g of externos.goles) {
-          if (g.dni !== dni || j.partidos.has(g.docId)) continue;
-          j.partidos.add(g.docId);
-          j.otros += g.cantidad;
-          j.deDonde.set(g.zonaNombre, (j.deDonde.get(g.zonaNombre) || 0) + g.cantidad);
-        }
-      }
-    }
-    return Object.values(mapa).map(j => ({ ...j, total: j.aca + j.otros })).filter(x => x.total > 0)
-      .sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre));
-  }, [partidos, clubes, externos]);
+  const lista = useMemo(() => calcularGoleadores({ partidos, clubes, externos, categoria: catNombre }), [partidos, clubes, externos, catNombre]);
 
   if (lista.length === 0) return <div style={{ textAlign: "center", padding: 24, color: "#9ca3af", fontSize: 13 }}>Sin goles registrados</div>;
   const conOtros = lista.some(g => g.otros > 0);

@@ -15,6 +15,7 @@ import { TabSanciones } from "./SancionesZona";
 import { TabPlayOff } from "./PlayOffZona";
 import { ElegirZonasLiga } from "./ZonasLiga";
 import { useAncho, ElegirTabla, TablaPosicionesTablas, ListaDescuentos, DetalleClubModal, descuentosWO } from "./TablasZona";
+import FlyerTablasModal from "./FlyerTablasModal";
 
 // Pestañas del sitio que se pueden ocultar, y en qué tipos de zona existen
 const PESTANAS_OPCIONALES = [
@@ -83,6 +84,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   // ── Participantes ─────────────────────────────────────────────────────────
   const [participantesIds,       setParticipantesIds]       = useState(zona.clubesParticipantes     || []);
   const [catParticipantes,       setCatParticipantes]       = useState(zona.categoriasParticipantes  || []);
+  const [flyerTablas,            setFlyerTablas]            = useState(false);
   const [catVisibilidad,         setCatVisibilidad]         = useState(zona.categoriasVisibilidad    || {});
   const [guardandoParticipantes, setGuardandoParticipantes] = useState(false);
   const [grupos,                 setGrupos]                 = useState(zona.grupos || []);
@@ -357,6 +359,16 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
         )}
         {tabVisible === "tablas" && tieneTablas && (
           <>
+            {categoriasZona.length > 0 && clubesZona.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: -4 }}>
+                <button onClick={() => setFlyerTablas(true)} title="Armar una imagen de las posiciones o los goleadores"
+                  style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, color: "#374151", fontWeight: 600 }}>🖼️ Flyer</button>
+              </div>
+            )}
+            {flyerTablas && (
+              <FlyerTablasModal zonaRef={zonaRef} ligaId={liga.docId} zona={{ ...zona, ...config }} grupos={grupos} clubes={clubesZona} categorias={categoriasZona}
+                tablaConf={tablaConf} onClose={() => setFlyerTablas(false)} />
+            )}
             <TabTablas
               zonaRef={zonaRef} zona={{ ...zona, tipo: config.tipo, puntosPorVictoria: config.puntosPorVictoria, puntosPorEmpate: config.puntosPorEmpate, criteriosDesempate: config.criteriosDesempate, colorPrimero: config.colorPrimero, clasificanHasta: config.clasificanHasta, colorPrimeroTono: config.colorPrimeroTono, colorClasificaTono: config.colorClasificaTono, mostrarLeyenda: config.mostrarLeyenda }} grupos={grupos}
               clubes={clubesZona} categorias={categoriasZona}

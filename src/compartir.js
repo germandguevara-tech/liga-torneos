@@ -4,10 +4,10 @@
 // Los escudos se piden a /api/escudo (los sirve este mismo sitio; ver api/escudo.js).
 import { colorDeFila } from "./utils/tablaPosiciones";
 
-const ANCHO = 1080;
-const FUENTE = `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+export const ANCHO = 1080;
+export const FUENTE = `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
 const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-const dia = iso => {
+export const dia = iso => {
   if (!iso) return "";
   const [y, m, d] = iso.split("-").map(Number);
   return `${DIAS[new Date(y, m - 1, d).getDay()]} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
@@ -15,7 +15,7 @@ const dia = iso => {
 
 // ── Escudos ─────────────────────────────────────────────────────────────────
 const cache = new Map();
-function cargarEscudo(url) {
+export function cargarEscudo(url) {
   if (!url) return Promise.resolve(null);
   // Solo se guardan los que cargaron: si uno tarda o falla, la próxima vez se vuelve a pedir
   if (cache.has(url)) return Promise.resolve(cache.get(url));
@@ -23,18 +23,19 @@ function cargarEscudo(url) {
     const img = new Image();
     img.onload = () => { cache.set(url, img); resolve(img); };
     img.onerror = () => resolve(null);
-    img.src = `/api/escudo?u=${encodeURIComponent(url)}`;
+    // Los que son de este mismo sitio (el ícono por defecto) van directo
+    img.src = url.startsWith("/") ? url : `/api/escudo?u=${encodeURIComponent(url)}`;
     setTimeout(() => resolve(img.complete && img.naturalWidth ? img : null), 10000);
   });
 }
-async function escudosDe(clubes) {
+export async function escudosDe(clubes) {
   const m = new Map();
   await Promise.all(clubes.filter(Boolean).map(async c => m.set(c.docId || c.nombre, await cargarEscudo(c.logoUrl))));
   return m;
 }
 const iniciales = n => (n || "?").split(" ").filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
 
-function dibujarEscudo(ctx, club, img, cx, cy, r) {
+export function dibujarEscudo(ctx, club, img, cx, cy, r) {
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
   if (img) {
@@ -56,28 +57,39 @@ function dibujarEscudo(ctx, club, img, cx, cy, r) {
 }
 
 // Texto que no pasa de un ancho (le pone "…")
-function recortar(ctx, texto, max) {
+export function recortar(ctx, texto, max) {
   if (ctx.measureText(texto).width <= max) return texto;
   let t = texto;
   while (t.length > 1 && ctx.measureText(t + "…").width > max) t = t.slice(0, -1);
   return t + "…";
 }
 
+// Nombre de la categoría para mostrar en grande: "2014" → "Categoría 2014"
+export const textoCategoria = n => /^\d/.test((n || "").trim()) ? `Categoría ${n.trim()}` : (n || "").trim();
+
+// Achica la letra hasta que el texto entre (y si aun así no entra, le pone "…")
+export function textoAjustado(ctx, texto, max, peso, tam, minimo) {
+  let t = tam;
+  do { ctx.font = `${peso} ${t}px ${FUENTE}`; } while (ctx.measureText(texto).width > max && (t -= 2) >= minimo);
+  return recortar(ctx, texto, max);
+}
+
 // ── Encabezado y pie ───────────────────────────────────────────────────────
-const ALTO_ENC = 250, ALTO_PIE = 90;
+// La categoría va en grande; abajo, la zona y el torneo. Sin categoría, la zona en grande.
+const ALTO_ENC = 270, ALTO_PIE = 90;
 function encabezado(ctx, { cfg, titulo, subtitulo, detalle }) {
+  const grande = detalle ? textoCategoria(detalle) : titulo;
+  const chico = (detalle ? [titulo, subtitulo] : [subtitulo]).filter(Boolean).join(" · ");
   ctx.fillStyle = cfg.color || "#1a3a2a";
   ctx.fillRect(0, 0, ANCHO, ALTO_ENC);
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   ctx.fillStyle = cfg.acento || "#4ade80";
   ctx.font = `800 34px ${FUENTE}`;
-  ctx.fillText((cfg.nombre || "").toUpperCase(), 60, 78);
+  ctx.fillText((cfg.nombre || "").toUpperCase(), 60, 74);
   ctx.fillStyle = "#fff";
-  ctx.font = `800 58px ${FUENTE}`;
-  ctx.fillText(recortar(ctx, titulo, ANCHO - 120), 60, 150);
-  ctx.fillStyle = "rgba(255,255,255,0.75)";
-  ctx.font = `500 32px ${FUENTE}`;
-  ctx.fillText(recortar(ctx, [subtitulo, detalle].filter(Boolean).join(" · "), ANCHO - 120), 60, 205);
+  ctx.fillText(textoAjustado(ctx, grande, ANCHO - 120, 800, 84, 48), 60, 164);
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.fillText(textoAjustado(ctx, chico, ANCHO - 120, 600, 38, 28), 60, 226);
 }
 function pie(ctx, alto, cfg) {
   ctx.fillStyle = "#f0fdf4";
@@ -222,13 +234,12 @@ export async function imagenFecha({ cfg, titulo, subtitulo, detalle, jornada, pa
 // ── Compartir ──────────────────────────────────────────────────────────────
 // Abre el menú de compartir del celular con la imagen; si no se puede, la descarga.
 // Devuelve "compartido" | "descargado" | "cancelado".
-export async function compartirCanvas(canvas, { nombreArchivo, titulo }) {
+export async function compartirCanvas(canvas, { nombreArchivo, titulo, url = location.origin, soloDescargar = false }) {
   const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
   const archivo = new File([blob], `${nombreArchivo}.png`, { type: "image/png" });
-  const url = location.origin;
   // En el celu (pantalla táctil) abre el menú de compartir; en la compu, descarga
   const esCelu = window.matchMedia?.("(pointer: coarse)").matches;
-  if (esCelu && navigator.canShare?.({ files: [archivo] })) {
+  if (!soloDescargar && esCelu && navigator.canShare?.({ files: [archivo] })) {
     try {
       await navigator.share({ files: [archivo], title: titulo, text: `${titulo} · ${url}` });
       return "compartido";

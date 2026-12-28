@@ -9,6 +9,7 @@ import { leerPartidosCategoria } from "../../partidosResumen";
 import { GolesModal, PartidoRowInline, LibreRow } from "./FixtureAdmin";
 import { InterzonalLibreModal, FechaInterzonalModal } from "./InterzonalModales";
 import { deshacerInterzonal, quitarFechaInterzonal } from "../interzonal";
+import FlyerModal from "./FlyerModal";
 
 // Fixture publicado: arriba tres filas de botones (categoría, rueda, fecha) y abajo la fecha
 // entera. "Todas" muestra cada cruce de clubes con todas sus categorías (en la compu, una
@@ -133,6 +134,7 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
   const [fechaIZ,      setFechaIZ]      = useState(false);  // ventana de fecha interzonal
   const conInterzonal = puedeArmar && !grupoId;             // solo en zonas de liga
   const [moviendo,     setMoviendo]     = useState(false);
+  const [flyer,        setFlyer]        = useState(false);  // ventana para armar el flyer de la fecha
 
   const filtrar = lista => grupoId ? lista.filter(p => p.grupoId === grupoId) : lista;
 
@@ -416,6 +418,9 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
             )}
           </div>
         )}
+        {editDia === null && partidos && !cargando && (
+          <button style={btnChico} onClick={() => setFlyer(true)} title="Armar una imagen de esta fecha para las redes">🖼️ Flyer</button>
+        )}
         {editDia !== null && (
           <>
             <input type="date" value={editDia} onChange={e => setEditDia(e.target.value)}
@@ -439,6 +444,10 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
           zonaRef={zonaRef} onAplicar={aplicar} ancho={ancho} />
       )}
 
+      {flyer && partidos && (
+        <FlyerModal zonaRef={zonaRef} ligaId={ligaId} grupoId={grupoId} jornada={jornadaSel} categorias={categorias} clubes={clubes}
+          partidos={partidos} catInicial={catSel} onClose={() => setFlyer(false)} />
+      )}
       {libreIZ && (
         <InterzonalLibreModal zonaRef={zonaRef} categorias={categorias} jornada={jornadaSel} club={libreIZ}
           onClose={() => setLibreIZ(null)} onListo={() => { setLibreIZ(null); recargar(); }} />

@@ -1,0 +1,316 @@
+// Flyer de una fecha para las redes (se arma desde el panel, ver admin/screens/FlyerModal.jsx).
+// Los datos salen del fixture; el fondo es uno de los diseños o una imagen elegida por el admin.
+import { ANCHO, FUENTE, cargarEscudo, escudosDe, dibujarEscudo, recortar, textoAjustado, textoCategoria, dia } from "./compartir";
+
+export const TAMANOS = [
+  { id: "post",     nombre: "Publicación", alto: 1350 },
+  { id: "historia", nombre: "Historia",    alto: 1920 },
+];
+
+export const DISENOS = [
+  { id: "cancha",   nombre: "Cancha" },
+  { id: "diagonal", nombre: "Diagonal" },
+  { id: "noche",    nombre: "Noche" },
+  { id: "claro",    nombre: "Claro" },
+];
+
+// ── Colores ─────────────────────────────────────────────────────────────────
+const NEGRO = "#0b1220", BLANCO = "#ffffff";
+const rgb = hex => {
+  const h = /^#[0-9a-f]{3}$/i.test(hex) ? hex.replace(/[0-9a-f]/gi, c => c + c) : /^#[0-9a-f]{6}$/i.test(hex) ? hex : "#1a3a2a";
+  return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+};
+const mezclar = (a, b, t) => {
+  const A = rgb(a), B = rgb(b);
+  return "#" + A.map((v, i) => Math.round(v * (1 - t) + B[i] * t).toString(16).padStart(2, "0")).join("");
+};
+const conAlfa = (hex, a) => `rgba(${rgb(hex).join(",")},${a})`;
+const luz = hex => {
+  const [r, g, b] = rgb(hex).map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contraste = (a, b) => { const [x, y] = [luz(a), luz(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+const textoSobre = fondo => contraste(BLANCO, fondo) >= contraste(NEGRO, fondo) ? BLANCO : NEGRO;
+
+// ── Fondos ──────────────────────────────────────────────────────────────────
+function luces(ctx, color, alto) {
+  [[0, 1], [ANCHO, -1]].forEach(([x, s]) => {
+    const g = ctx.createLinearGradient(x, 0, x + s * 420, alto * 0.6);
+    g.addColorStop(0, conAlfa(color, 0.28)); g.addColorStop(1, conAlfa(color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + s * 160, 0); ctx.lineTo(x + s * 760, alto * 0.6); ctx.lineTo(x + s * 200, alto * 0.6); ctx.closePath(); ctx.fill();
+  });
+}
+
+function fondoCancha(ctx, alto, { color, acento }) {
+  const oscuro = mezclar(color, "#000000", 0.45);
+  const g = ctx.createLinearGradient(0, 0, 0, alto);
+  g.addColorStop(0, oscuro); g.addColorStop(1, color);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, ANCHO, alto);
+  luces(ctx, acento, alto);
+  // El pasto en perspectiva, con el círculo central
+  const y0 = alto * 0.62, franjas = 8;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, y0, ANCHO, alto - y0); ctx.clip();
+  for (let i = 0; i < franjas; i++) {
+    const a = (i / franjas) ** 1.6, b = ((i + 1) / franjas) ** 1.6;
+    ctx.fillStyle = i % 2 ? "#1c7a3e" : "#23894a";
+    ctx.fillRect(0, y0 + a * (alto - y0), ANCHO, (b - a) * (alto - y0) + 1);
+  }
+  ctx.strokeStyle = "rgba(255,255,255,0.16)"; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.ellipse(ANCHO / 2, alto * 0.86, 330, alto * 0.08, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, alto * 0.86); ctx.lineTo(ANCHO, alto * 0.86); ctx.stroke();
+  const s = ctx.createLinearGradient(0, y0, 0, alto);
+  s.addColorStop(0, conAlfa(color, 0.95)); s.addColorStop(0.45, conAlfa(color, 0.25)); s.addColorStop(1, "rgba(0,0,0,0.35)");
+  ctx.fillStyle = s; ctx.fillRect(0, y0, ANCHO, alto - y0);
+  ctx.restore();
+}
+
+// La franja arranca donde termina el encabezado, así no tapa ningún texto
+function fondoDiagonal(ctx, alto, { color, acento, corteEnc }) {
+  ctx.fillStyle = color; ctx.fillRect(0, 0, ANCHO, alto);
+  const banda = (y, h, relleno) => {
+    ctx.fillStyle = relleno;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(ANCHO, y - 300); ctx.lineTo(ANCHO, y - 300 + h); ctx.lineTo(0, y + h); ctx.closePath(); ctx.fill();
+  };
+  banda(corteEnc + 330, alto, mezclar(color, "#000000", 0.35));
+  banda(corteEnc + 304, 26, acento);
+  banda(alto + 210, 60, conAlfa(acento, 0.35));
+  // Trama de puntos arriba a la derecha
+  ctx.fillStyle = "rgba(255,255,255,0.10)";
+  for (let y = 0; y < 9; y++) for (let x = 0; x < 9 - y; x++) { ctx.beginPath(); ctx.arc(ANCHO - 30 - x * 34, 30 + y * 34, 6, 0, Math.PI * 2); ctx.fill(); }
+}
+
+function fondoNoche(ctx, alto, { color, acento }) {
+  ctx.fillStyle = "#070b12"; ctx.fillRect(0, 0, ANCHO, alto);
+  const mancha = (x, y, r, c, a) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, conAlfa(c, a)); g.addColorStop(1, conAlfa(c, 0));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, ANCHO, alto);
+  };
+  const vivo = luz(color) < 0.03 ? mezclar(color, acento, 0.25) : color;
+  mancha(140, alto * 0.12, 800, vivo, 0.8);
+  mancha(ANCHO, alto * 0.9, 850, vivo, 0.75);
+  mancha(ANCHO * 0.85, alto * 0.05, 420, acento, 0.3);
+  ctx.strokeStyle = conAlfa(acento, 0.12); ctx.lineWidth = 3;
+  [260, 360, 460, 560].forEach(r => { ctx.beginPath(); ctx.arc(ANCHO, alto * 0.08, r, 0, Math.PI * 2); ctx.stroke(); });
+}
+
+function fondoClaro(ctx, alto, { color, acento, corteEnc }) {
+  ctx.fillStyle = "#f6f7f9"; ctx.fillRect(0, 0, ANCHO, alto);
+  ctx.fillStyle = color; ctx.fillRect(0, 0, ANCHO, corteEnc);
+  ctx.fillStyle = acento; ctx.fillRect(0, corteEnc, ANCHO, 12);
+}
+
+function fondoImagen(ctx, alto, img, oscurecer) {
+  const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+  const k = Math.max(ANCHO / w0, alto / h0);
+  ctx.drawImage(img, (ANCHO - w0 * k) / 2, (alto - h0 * k) / 2, w0 * k, h0 * k);
+  ctx.fillStyle = `rgba(0,0,0,${oscurecer})`; ctx.fillRect(0, 0, ANCHO, alto);
+}
+
+// ── Piezas ──────────────────────────────────────────────────────────────────
+function caja(ctx, x, y, w, h, r, sesgo = 0) {
+  ctx.beginPath();
+  if (sesgo) { ctx.moveTo(x + sesgo, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w - sesgo, y + h); ctx.lineTo(x, y + h); }
+  else {
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
+  }
+  ctx.closePath(); ctx.fill();
+}
+
+// Nombre del club: achica la letra; si sigue sin entrar y hay lugar, lo parte en dos renglones
+function nombreClub(ctx, texto, x, cy, max, tam, alto) {
+  const minimo = Math.max(20, Math.round(tam * 0.78));
+  const mide = (t, n) => { ctx.font = `800 ${t}px ${FUENTE}`; return ctx.measureText(n).width; };
+  let t = tam;
+  while (t > minimo && mide(t, texto) > max) t--;
+  if (mide(t, texto) <= max) { ctx.fillText(texto, x, cy); return; }
+  const p = texto.split(" ");
+  if (p.length > 1 && alto >= minimo * 2.2) {
+    let mejor = null;
+    for (let i = 1; i < p.length; i++) {
+      const par = [p.slice(0, i).join(" "), p.slice(i).join(" ")];
+      const w = Math.max(mide(minimo, par[0]), mide(minimo, par[1]));
+      if (!mejor || w < mejor.w) mejor = { par, w };
+    }
+    mejor.par.forEach((r, i) => ctx.fillText(recortar(ctx, r, max), x, cy + (i ? 0.56 : -0.56) * minimo));
+    return;
+  }
+  ctx.fillText(recortar(ctx, texto, max), x, cy);
+}
+
+const DIAS_LARGOS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+function diaLargo(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${DIAS_LARGOS[new Date(y, m - 1, d).getDay()]} ${d} de ${MESES[m - 1]}`;
+}
+
+// El día de la fecha: el que más se repite entre sus partidos
+export function diaDeLaFecha(partidos) {
+  const cuenta = {};
+  partidos.forEach(p => { if (!p.esLibre && p.fecha) cuenta[p.fecha] = (cuenta[p.fecha] || 0) + 1; });
+  return Object.entries(cuenta).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+}
+
+// Los escudos y el logo de la liga, para dibujar después sin esperar
+export async function cargarImagenes({ cfg, clubes }) {
+  const [escudos, logo] = await Promise.all([escudosDe(clubes), cargarEscudo(cfg.logoUrl)]);
+  return { escudos, logo };
+}
+
+// ── Flyer ───────────────────────────────────────────────────────────────────
+// partidos: los de la fecha (con libres). conResultados: muestra el marcador de los jugados.
+// ocultar: partes que no van ("liga", "categoria", "zona", "torneo", "dia", "libre", "sitio").
+// fondo: imagen propia (opcional) y oscurecer (0 a 0.8), para que se lea lo de arriba.
+export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, partidos, clubes, imagenes, conResultados, fondo, oscurecer = 0.55, ocultar = [], ...datos }) {
+  const va = parte => !ocultar.includes(parte);
+  const categoria = va("categoria") && datos.categoria, dominio = va("sitio") && datos.dominio;
+  const lugarTorneo = [va("zona") && datos.zona, va("torneo") && datos.torneo].filter(Boolean).join(" · ");
+  const alto = (TAMANOS.find(t => t.id === tamano) || TAMANOS[0]).alto;
+  const historia = tamano === "historia";
+  canvas.width = ANCHO; canvas.height = alto;
+  const ctx = canvas.getContext("2d");
+  // Con un color de liga muy claro, los fondos oscuros usan ese color más profundo
+  const original = cfg.color || "#1a3a2a";
+  const color = diseno !== "claro" && luz(original) > 0.22 ? mezclar(original, "#000000", 0.6) : original;
+  const acento = cfg.acento || "#4ade80";
+  const { escudos, logo } = imagenes;
+
+  const reales = partidos.filter(p => !p.esLibre), libres = va("libre") ? partidos.filter(p => p.esLibre) : [];
+  const club = (id, nombre) => clubes.find(c => c.docId === id) || { docId: id, nombre };
+  const diaFecha = diaDeLaFecha(partidos), conDia = va("dia") && !!diaFecha;
+
+  // Medidas: arriba el encabezado, en el medio los partidos y abajo el sitio.
+  // En la historia se deja libre arriba y abajo, donde Instagram pone sus botones.
+  const margen = historia ? 190 : 44, pie = historia ? 230 : 84;
+  const altoEnc = (va("liga") ? 104 : 0) + (titulo ? 134 : 0) + (categoria ? 104 : 0) + (lugarTorneo ? 52 : 0) + (conDia ? 58 : 0);
+  const yFilas = margen + altoEnc + 34;
+  const altoAbajo = (libres.length ? 54 : 0) + (texto ? 62 : 0);
+  const lugar = alto - pie - yFilas - altoAbajo - 10;
+  const paso = Math.min(historia ? 150 : 136, lugar / Math.max(1, reales.length));
+  const sep = Math.min(14, paso * 0.13), fila = paso - sep;
+
+  // Fondo
+  const sobreImagen = !!fondo;
+  if (sobreImagen) fondoImagen(ctx, alto, fondo, oscurecer);
+  else ({ cancha: fondoCancha, diagonal: fondoDiagonal, noche: fondoNoche, claro: fondoClaro }[diseno] || fondoCancha)(ctx, alto, { color, acento, corteEnc: yFilas - 24 });
+
+  // Colores de cada parte según el diseño, siempre legibles sobre lo que tienen atrás
+  const base = sobreImagen || diseno === "noche" ? "#070b12" : color;
+  const letra = textoSobre(base);
+  const vivo = contraste(acento, base) >= 3 ? acento : letra;
+  const oscura = diseno === "noche";
+  const e = {
+    fila:  !oscura ? BLANCO : sobreImagen ? "rgba(7,11,18,0.66)" : "rgba(255,255,255,0.10)",
+    letra: oscura ? BLANCO : "#111827",
+    vs:    diseno === "claro" || oscura ? vivo : color,
+    sesgo: diseno === "diagonal" ? 26 : 0,
+    radio: diseno === "claro" ? 14 : 20,
+  };
+  if (diseno === "claro") e.vs = contraste(color, BLANCO) >= 3 ? color : "#111827";
+  const letraVs = textoSobre(e.vs);
+  const abajo = sobreImagen ? letra : diseno === "claro" ? "#374151" : diseno === "cancha" ? BLANCO : letra;
+
+  // Sobre una foto, los textos llevan sombra para que se lean aunque sea clara
+  const sombra = si => { ctx.shadowColor = si && sobreImagen ? "rgba(0,0,0,0.75)" : "transparent"; ctx.shadowBlur = si && sobreImagen ? 16 : 0; };
+
+  // ── Encabezado ──
+  sombra(true);
+  let y = margen;
+  ctx.textBaseline = "middle";
+  if (va("liga")) {
+    const nombreLiga = (cfg.nombre || "").toUpperCase();
+    ctx.textAlign = "left";
+    const txtLiga = textoAjustado(ctx, nombreLiga, ANCHO - 280, 800, 38, 24);
+    const wLiga = ctx.measureText(txtLiga).width, wLogo = logo ? 88 + 20 : 0;
+    const x0 = (ANCHO - wLiga - wLogo) / 2;
+    if (logo) {
+      const k = Math.min(88 / logo.width, 88 / logo.height);
+      ctx.drawImage(logo, x0 + (88 - logo.width * k) / 2, y + (88 - logo.height * k) / 2, logo.width * k, logo.height * k);
+    }
+    ctx.fillStyle = vivo; ctx.fillText(txtLiga, x0 + wLogo, y + 46);
+    y += 104;
+  }
+
+  ctx.textAlign = "center"; ctx.fillStyle = letra;
+  if (titulo) {
+    ctx.fillText(textoAjustado(ctx, titulo.toUpperCase(), ANCHO - 100, 900, 132, 36), ANCHO / 2, y + 66);
+    y += 134;
+  }
+
+  if (categoria) {
+    const t = textoAjustado(ctx, textoCategoria(categoria), ANCHO - 200, 800, 58, 34);
+    const w = ctx.measureText(t).width + 80;
+    ctx.fillStyle = vivo; caja(ctx, (ANCHO - w) / 2, y + 4, w, 84, 42, e.sesgo);
+    sombra(false);
+    ctx.fillStyle = textoSobre(vivo); ctx.fillText(t, ANCHO / 2, y + 48);
+    sombra(true);
+    y += 104;
+  }
+  ctx.fillStyle = letra;
+  if (lugarTorneo) {
+    ctx.fillText(textoAjustado(ctx, lugarTorneo, ANCHO - 120, 600, 36, 24), ANCHO / 2, y + 24);
+    y += 52;
+  }
+  if (conDia) {
+    ctx.fillStyle = vivo;
+    ctx.fillText(textoAjustado(ctx, diaLargo(diaFecha), ANCHO - 120, 800, 44, 30), ANCHO / 2, y + 28);
+  }
+
+  sombra(false);
+
+  // ── Partidos ── (si son pocos, centrados en el lugar que queda)
+  y = yFilas + Math.max(0, (lugar - paso * reales.length) / 2) * (historia ? 0.6 : 1);
+  const X = 46, W = ANCHO - X * 2, r = Math.min(46, fila * 0.4), centro = ANCHO / 2;
+  const tamNombre = Math.min(36, Math.max(22, fila * 0.34)), wVs = 124, bordeEsc = X + e.sesgo + 18 + r;
+  reales.forEach(p => {
+    const L = club(p.localId, p.localNombre), V = club(p.visitanteId, p.visitanteNombre), cy = y + fila / 2;
+    ctx.fillStyle = e.fila; caja(ctx, X, y, W, fila, Math.min(e.radio, fila / 3), e.sesgo);
+    if (diseno === "claro") { ctx.fillStyle = conAlfa(color, 0.9); ctx.fillRect(X, y + fila - 3, W, 3); }
+    [[L, bordeEsc], [V, ANCHO - bordeEsc]].forEach(([c, x]) => {
+      if (oscura) { ctx.fillStyle = BLANCO; ctx.beginPath(); ctx.arc(x, cy, r + 4, 0, Math.PI * 2); ctx.fill(); }
+      dibujarEscudo(ctx, c, escudos.get(c.docId || c.nombre), x, cy, r);
+    });
+    const max = centro - wVs / 2 - 14 - (bordeEsc + r + 16);
+    ctx.fillStyle = e.letra; ctx.textBaseline = "middle";
+    ctx.textAlign = "left";  nombreClub(ctx, L.nombre || "", bordeEsc + r + 16, cy, max, tamNombre, fila);
+    ctx.textAlign = "right"; nombreClub(ctx, V.nombre || "", ANCHO - bordeEsc - r - 16, cy, max, tamNombre, fila);
+
+    // Centro: "VS", el resultado o el aviso de que cambió el día
+    const jugado = conResultados && p.jugado;
+    const aviso = jugado ? (p.wo ? "W.O." : "") : p.postergado ? "Postergado"
+      : p.fechaReprogramada ? dia(p.fechaReprogramada) : p.fecha && p.fecha !== diaFecha ? dia(p.fecha) : "";
+    const hc = Math.min(64, fila * 0.62);
+    ctx.fillStyle = e.vs; caja(ctx, centro - wVs / 2, cy - hc / 2, wVs, hc, 12, e.sesgo ? 14 : 0);
+    ctx.fillStyle = letraVs; ctx.textAlign = "center";
+    const principal = jugado ? (p.perdidoAmbos ? "W-W" : `${p.golesLocal}-${p.golesVisitante}`) : "VS";
+    ctx.font = `900 ${Math.round(hc * (aviso ? 0.44 : jugado ? 0.62 : 0.54))}px ${FUENTE}`;
+    ctx.fillText(principal, centro, cy + 1 - (aviso ? hc * 0.2 : 0));
+    if (aviso) { ctx.fillText(textoAjustado(ctx, aviso, wVs - 16, 700, Math.round(hc * 0.32), 11), centro, cy + hc * 0.25); }
+    y += paso;
+  });
+
+  // ── Libre, texto propio y sitio ──
+  sombra(true);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  y += 4;
+  if (libres.length) {
+    const nombres = [...new Set(libres.map(p => club(p.localId || p.visitanteId, p.localNombre).nombre).filter(Boolean))].join(", ");
+    ctx.fillStyle = abajo;
+    ctx.fillText(textoAjustado(ctx, `Libre: ${nombres}`, ANCHO - 120, 700, 32, 22), ANCHO / 2, y + 27);
+    y += 54;
+  }
+  if (texto) {
+    // (en la cancha va en blanco: el color de la liga puede perderse sobre el pasto)
+    ctx.fillStyle = sobreImagen ? vivo : diseno === "claro" ? "#111827" : diseno === "cancha" ? BLANCO : vivo;
+    ctx.fillText(textoAjustado(ctx, texto, ANCHO - 100, 800, 40, 24), ANCHO / 2, y + 32);
+  }
+  if (dominio) {
+    ctx.fillStyle = abajo; ctx.font = `700 32px ${FUENTE}`;
+    ctx.fillText(dominio, ANCHO / 2, alto - pie + 42);
+  }
+}

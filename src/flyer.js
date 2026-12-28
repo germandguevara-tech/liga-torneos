@@ -163,6 +163,37 @@ export async function cargarImagenes({ cfg, clubes }) {
 }
 
 // ── Resultados de todas las categorías ──────────────────────────────────────
+// Nombres cortos de las categorías, para que entren en las columnas:
+// "FEMENINO PRIMERA" → "1ra F", "MAYORES 30" → "May 30", "2017-2018" → "17-18"
+const CORTAS = {
+  primera: "1ra", segunda: "2da", tercera: "3ra", cuarta: "4ta", quinta: "5ta", sexta: "6ta", septima: "7ma", octava: "8va", novena: "9na", decima: "10ma",
+  reserva: "Res", mayores: "May", menores: "Men", juveniles: "Juv", juvenil: "Juv", infantiles: "Inf", infantil: "Inf",
+  veteranos: "Vet", veterano: "Vet", preveteranos: "Prevet", preveterano: "Prevet", seniors: "Sen", senior: "Sen", super: "S", platino: "Plat",
+};
+const sinTildes = p => p.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\.$/, "").toLowerCase();
+export function abreviarCategoria(nombre) {
+  const original = (nombre || "").trim();
+  const anios = original.match(/^(?:19|20)(\d\d)\s*([-/])\s*(?:19|20)(\d\d)$/);
+  if (anios) return anios[1] + anios[2] + anios[3];
+  let genero = "", palabras = [];
+  original.split(/\s+/).forEach(p => {
+    const s = sinTildes(p);
+    if (/^(femenin[oa]s?|fem|f)$/.test(s)) genero = "F";
+    else if (/^(masculin[oa]s?|masc|m)$/.test(s)) genero = "M";
+    else if (s !== "categoria") palabras.push(p);
+  });
+  // "Serie Dorada" → "Dorada", pero "Serie A" queda igual
+  if (palabras.length > 1 && sinTildes(palabras[0]) === "serie" && palabras[1].length > 2) palabras = palabras.slice(1);
+  if (!palabras.length) return genero === "F" ? "Fem" : genero === "M" ? "Masc" : original;
+  const cortas = palabras.map(p => CORTAS[sinTildes(p)] || (/^[A-ZÁÉÍÓÚÑ]{3,}$/.test(p) ? p[0] + p.slice(1).toLowerCase() : p));
+  return [...cortas, genero].filter(Boolean).join(" ");
+}
+// Si dos quedaran iguales, esas van con el nombre completo
+export function abreviarCategorias(nombres) {
+  const cortas = nombres.map(abreviarCategoria);
+  return cortas.map((c, i) => cortas.filter(x => x === c).length > 1 ? nombres[i] : c);
+}
+
 // Lo que va en cada casillero: { gl, gv, wo } si se jugó, o { txt } si no
 export function celdaResultado(p, invertido) {
   if (!p) return { txt: "–" };
@@ -230,7 +261,11 @@ function dibujarGrilla(ctx, { filas, cats, y, lugar, historia, club, escudos, ac
   ctx.textBaseline = "middle"; ctx.textAlign = "center";
   ctx.fillStyle = acento; ctx.fillRect(X, y, W, cab);
   ctx.fillStyle = textoSobre(acento);
-  cats.forEach((n, i) => ctx.fillText(textoAjustado(ctx, n, wCat - 8, 900, Math.round(cab * 0.5), 11), X + wNom + wCat * (i + 0.5), y + cab / 2));
+  // Todos los títulos del mismo tamaño: el que necesita el más largo (sin bajar de 18)
+  let tamCab = Math.round(cab * 0.5);
+  const entran = () => { ctx.font = `900 ${tamCab}px ${FUENTE}`; return cats.every(n => ctx.measureText(n).width <= wCat - 10); };
+  while (!entran() && tamCab > 18) tamCab--;
+  cats.forEach((n, i) => ctx.fillText(textoAjustado(ctx, n, wCat - 8, 900, tamCab, 11), X + wNom + wCat * (i + 0.5), y + cab / 2));
   y += cab;
   filas.forEach(p => {
     ctx.fillStyle = BLANCO; ctx.fillRect(X, y, W, h * 2);
@@ -366,7 +401,7 @@ export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, parti
 
   const X = 46, W = ANCHO - X * 2;
   if (resultados) {
-    const medidas = { filas: reales, cats: resultados.cats, y: yFilas, lugar, historia, club, escudos, e, letraVs, acento, X, W };
+    const medidas = { filas: reales, cats: abreviarCategorias(resultados.cats), y: yFilas, lugar, historia, club, escudos, e, letraVs, acento, X, W };
     y = resultados.tipo === "grilla" ? dibujarGrilla(ctx, medidas) : dibujarTarjetas(ctx, medidas);
   } else dibujarPartidos();
 

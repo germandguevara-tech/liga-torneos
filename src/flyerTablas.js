@@ -1,12 +1,13 @@
-// Posiciones y goleadores de TODAS las categorías en una sola imagen larga, en dos columnas
+// Posiciones y goleadores de TODAS las categorías en una imagen larga de dos columnas, o
+// divididas en varias (tantas a lo ancho por tantas a lo largo)
 // (se arma desde el panel, ver admin/screens/FlyerTablasModal.jsx). Con tantos números va un
 // solo diseño, con los colores y el logo de la liga. El flyer de una categoría está en flyer.js.
-import { FUENTE, dibujarEscudo, recortar, textoAjustado } from "./compartir";
+import { FUENTE, dibujarEscudo, escalaMaxima, recortar, textoAjustado } from "./compartir";
 import { colorDeFila, leyendaColores } from "./utils/tablaPosiciones";
 import { contraste, mezclar, textoSobre } from "./flyer";
 
-const ANCHO = 1600, ENC = 210, MARGEN = 24, SEP = 22, TITULO = 54, CAB = 36, FILA = 40, PIE = 74;
-const W = (ANCHO - MARGEN * 2 - SEP) / 2;
+const ENC = 210, MARGEN = 24, SEP = 22, TITULO = 54, CAB = 36, FILA = 40, PIE = 74;
+const W = 765;   // ancho de cada cuadro
 
 // Centro de cada columna, desde la izquierda del cuadro
 const COLUMNAS = [["Pts", 428], ["PJ", 475], ["G", 515], ["E", 550], ["P", 585], ["GF", 628], ["GC", 676]];
@@ -20,23 +21,49 @@ function rectangulo(ctx, x, y, w, h, radios) {
 }
 
 // tipo: "posiciones" | "goleadores". tablas: [{ titulo, filas, resaltada }]
+// parte: "1 de 3", cuando se divide en varias imágenes
 // filas: las de calcularTabla, o { puesto, nombre, club, total } para los goleadores
-export function dibujarTodas(canvas, { cfg, tipo, titulo, subtitulo, tablas, colores, imagenes, dominio, nota }) {
+// Corta en renglones por los " · ", sin partir ningún dato
+function enRenglones(ctx, texto, max) {
+  return texto.split(" · ").reduce((r, p) => {
+    const junto = r.length ? `${r.at(-1)} · ${p}` : p;
+    if (r.length && ctx.measureText(junto).width <= max) r[r.length - 1] = junto; else r.push(p);
+    return r;
+  }, []);
+}
+
+// columnas: tablas a lo ancho. grande: con la mayor definición (la vista previa no hace falta)
+export function dibujarTodas(canvas, { cfg, tipo, titulo, subtitulo, tablas, colores, imagenes, dominio, nota, parte, columnas = 2, grande = false }) {
   const { escudos, logo } = imagenes;
+  const cols = Math.min(columnas, tablas.length), ANCHO = MARGEN * 2 + cols * W + (cols - 1) * SEP;
+  const xTit = logo ? 214 : 44, medir = canvas.getContext("2d");
+  medir.font = `600 32px ${FUENTE}`;
+  const subtitulos = enRenglones(medir, subtitulo, ANCHO - xTit - 44), altoEnc = ENC + (subtitulos.length - 1) * 40;
   const altoTabla = t => TITULO + CAB + Math.max(1, t.filas.length) * FILA;
   const renglones = [];
-  for (let i = 0; i < tablas.length; i += 2) renglones.push(tablas.slice(i, i + 2));
+  for (let i = 0; i < tablas.length; i += cols) renglones.push(tablas.slice(i, i + cols));
   const altoTablas = renglones.reduce((s, r) => s + Math.max(...r.map(altoTabla)) + SEP, 0);
-  const leyenda = tipo === "posiciones" ? leyendaColores(colores) : [];
-  const notas = [tipo === "posiciones" ? "PJ jugados · G ganados · E empatados · P perdidos · GF goles a favor · GC en contra · DG diferencia" : "", nota].filter(Boolean);
-  const altoNotas = (leyenda.length ? 38 : 0) + notas.length * 34;
-  const alto = ENC + MARGEN + altoTablas + altoNotas + 12 + PIE;
+  medir.font = `600 21px ${FUENTE}`;
+  // La leyenda pasa al renglón siguiente si no entra (con una sola columna)
+  let lx = MARGEN + 6, ly = 0;
+  const leyenda = (tipo === "posiciones" ? leyendaColores(colores) : []).map(l => {
+    const w = 34 + medir.measureText(l.texto).width;
+    if (lx > MARGEN + 6 && lx + w > ANCHO - MARGEN) { lx = MARGEN + 6; ly += 34; }
+    const lugar = { ...l, x: lx, y: ly };
+    lx += w + 34;
+    return lugar;
+  });
+  medir.font = `500 21px ${FUENTE}`;
+  const notas = [tipo === "posiciones" ? "PJ jugados · G ganados · E empatados · P perdidos · GF goles a favor · GC en contra · DG diferencia" : "", nota].filter(Boolean)
+    .flatMap(n => enRenglones(medir, n, ANCHO - 60));
+  const altoLeyenda = leyenda.length ? ly + 38 : 0;
+  const alto = altoEnc + MARGEN + altoTablas + altoLeyenda + notas.length * 34 + 12 + PIE;
 
-  // El celular no puede con imágenes enormes: si hiciera falta, se achica toda junta
-  const k = Math.min(1, Math.sqrt(14e6 / (ANCHO * alto)));
+  const k = grande ? escalaMaxima(ANCHO, alto) : Math.min(1, Math.sqrt(6e6 / (ANCHO * alto)));
   canvas.width = Math.round(ANCHO * k); canvas.height = Math.round(alto * k);
   const ctx = canvas.getContext("2d");
   ctx.scale(k, k);
+  ctx.imageSmoothingQuality = "high";   // escudos y logo nítidos al achicarlos
   ctx.textBaseline = "middle";
 
   const color = cfg.color || "#1a3a2a", acento = cfg.acento || "#4ade80";
@@ -44,20 +71,24 @@ export function dibujarTodas(canvas, { cfg, tipo, titulo, subtitulo, tablas, col
   ctx.fillStyle = "#eef1f0"; ctx.fillRect(0, 0, ANCHO, alto);
 
   // ── Encabezado ──
-  ctx.fillStyle = color; ctx.fillRect(0, 0, ANCHO, ENC);
+  ctx.fillStyle = color; ctx.fillRect(0, 0, ANCHO, altoEnc);
   let x = 44;
   if (logo) {
     const e = Math.min(140 / logo.width, 140 / logo.height), w = logo.width * e, h = logo.height * e;
-    ctx.drawImage(logo, x + (140 - w) / 2, (ENC - h) / 2, w, h);
-    x += 170;
+    ctx.drawImage(logo, x + (140 - w) / 2, (altoEnc - h) / 2, w, h);
+    x = xTit;
+  }
+  if (parte) {
+    ctx.fillStyle = letra; ctx.textAlign = "right"; ctx.font = `800 34px ${FUENTE}`;
+    ctx.fillText(parte, ANCHO - 44, 48);
   }
   ctx.textAlign = "left";
-  ctx.fillStyle = vivo;  ctx.fillText(textoAjustado(ctx, (cfg.nombre || "").toUpperCase(), ANCHO - x - 44, 900, 34, 22), x, 48);
+  ctx.fillStyle = vivo;  ctx.fillText(textoAjustado(ctx, (cfg.nombre || "").toUpperCase(), ANCHO - x - (parte ? 220 : 44), 900, 34, 22), x, 48);
   ctx.fillStyle = letra; ctx.fillText(textoAjustado(ctx, titulo, ANCHO - x - 44, 900, 74, 40), x, 108);
-  ctx.fillText(textoAjustado(ctx, subtitulo, ANCHO - x - 44, 600, 32, 22), x, 168);
+  subtitulos.forEach((s, i) => ctx.fillText(textoAjustado(ctx, s, ANCHO - x - 44, 600, 32, 22), x, 168 + i * 40));
 
   // ── Tablas ──
-  let y = ENC + MARGEN;
+  let y = altoEnc + MARGEN;
   renglones.forEach(r => {
     r.forEach((t, i) => cuadro(t, MARGEN + i * (W + SEP), y));
     y += Math.max(...r.map(altoTabla)) + SEP;
@@ -134,16 +165,12 @@ export function dibujarTodas(canvas, { cfg, tipo, titulo, subtitulo, tablas, col
 
   // ── Leyenda de colores y siglas ──
   ctx.textAlign = "left";
-  if (leyenda.length) {
-    let lx = MARGEN + 6;
-    ctx.font = `600 21px ${FUENTE}`;
-    leyenda.forEach(l => {
-      ctx.fillStyle = l.fondo; ctx.fillRect(lx, y, 24, 24); ctx.fillStyle = l.barra; ctx.fillRect(lx, y, 6, 24);
-      ctx.fillStyle = "#4b5563"; ctx.fillText(l.texto, lx + 34, y + 13);
-      lx += 34 + ctx.measureText(l.texto).width + 34;
-    });
-    y += 38;
-  }
+  ctx.font = `600 21px ${FUENTE}`;
+  leyenda.forEach(l => {
+    ctx.fillStyle = l.fondo; ctx.fillRect(l.x, y + l.y, 24, 24); ctx.fillStyle = l.barra; ctx.fillRect(l.x, y + l.y, 6, 24);
+    ctx.fillStyle = "#4b5563"; ctx.fillText(l.texto, l.x + 34, y + l.y + 13);
+  });
+  y += altoLeyenda;
   ctx.fillStyle = "#4b5563"; ctx.font = `500 21px ${FUENTE}`;
   notas.forEach(n => { ctx.fillText(recortar(ctx, n, ANCHO - 60), MARGEN + 6, y + 12); y += 34; });
 

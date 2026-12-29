@@ -15,6 +15,14 @@ import { cargarImagenes, dibujarFlyer, DISENOS, TAMANOS } from "../../flyer";
 import { dibujarTodas } from "../../flyerTablas";
 
 const MAX_GOLEADORES = 12, SIN_CUADROS = [];
+
+// Cómo se dividen todas las tablas: lo último elegido queda en el dispositivo
+const CLAVE_DIVIDIR = "flyer-dividir";
+function leerDivision() {
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem(CLAVE_DIVIDIR)) || {}; } catch { /* arranca en 2 × 2 */ }
+  return { dividir: d.dividir !== false, ancho: [1, 2, 3].includes(d.ancho) ? d.ancho : 2, largo: [1, 2, 3, 4].includes(d.largo) ? d.largo : 2 };
+}
 const TITULOS = { posiciones: "Tabla de posiciones", goleadores: "Goleadores" };
 
 // Todos los cuadros: por categoría (y por grupo, en la copa por club) y la General al final
@@ -52,6 +60,8 @@ export default function FlyerTablasModal({ zonaRef, ligaId, zona, grupos, clubes
   const [error,     setError]     = useState("");
   const [tipo,      setTipo]      = useState("posiciones");
   const [sel,       setSel]       = useState("todas");
+  const [division,  setDivision]  = useState(leerDivision);
+  const [hoja,      setHoja]      = useState(0);
   const [diseno,    setDiseno]    = useState("cancha");
   const [tamano,    setTamano]    = useState("post");
   const [titulos,   setTitulos]   = useState(TITULOS);
@@ -86,23 +96,54 @@ export default function FlyerTablasModal({ zonaRef, ligaId, zona, grupos, clubes
   const actual = lista.length === 1 ? lista[0] : lista.find(c => c.id === sel) || null;
   const titulo = titulos[tipo].trim();
   const listo = !!datos && lista.length > 0;
+  const { dividir } = division, porHoja = division.ancho * division.largo;
+  const cantidad = !actual && dividir ? Math.max(1, Math.ceil(lista.length / porHoja)) : 1;
+  const nroHoja = Math.min(hoja, cantidad - 1);
+
+  function cambiarDivision(cambio) {
+    const nueva = { ...division, ...cambio };
+    setDivision(nueva); setHoja(0);
+    try { localStorage.setItem(CLAVE_DIVIDIR, JSON.stringify(nueva)); } catch { /* sin almacenamiento, no se recuerda */ }
+  }
+
+  // Una categoría, o todas: la imagen entera o la parte i de las que se dividió.
+  // grande: con la mayor definición, para compartir o descargar
+  function dibujar(canvas, i, grande) {
+    const { cfg, imagenes, zona: nombreZona, torneo, dominio, colores, hasta } = datos;
+    if (actual) {
+      dibujarFlyer(canvas, { cfg, imagenes, zona: nombreZona, torneo, dominio, diseno, tamano, titulo, texto: texto.trim(), categoria: actual.titulo,
+        partidos: [], clubes, tabla: { tipo, filas: actual.filas, colores, hasta }, ocultar: conCat ? ocultos : [...ocultos, "categoria"],
+        fondo: fondo?.img, oscurecer: oscurecer / 100, grande });
+      return;
+    }
+    dibujarTodas(canvas, { cfg, imagenes, dominio, tipo, titulo, colores,
+      grande, columnas: dividir ? division.ancho : 2,
+      tablas: cantidad > 1 ? lista.slice(i * porHoja, (i + 1) * porHoja) : lista, parte: cantidad > 1 ? `${i + 1} de ${cantidad}` : "",
+      subtitulo: [tipo === "goleadores" && `Los ${MAX_GOLEADORES} primeros de cada categoría`, nombreZona, torneo, hasta].filter(Boolean).join(" · "),
+      nota: tipo === "goleadores" && datos.conOtros ? `Se suman los goles de: ${zona.golesZonas.map(r => r.nombre).join(", ")}` : "" });
+  }
 
   useEffect(() => {
     if (!listo || !canvasRef.current) return;
-    const { cfg, imagenes, zona: nombreZona, torneo, dominio, colores, hasta } = datos;
-    if (actual) {
-      dibujarFlyer(canvasRef.current, { cfg, imagenes, zona: nombreZona, torneo, dominio, diseno, tamano, titulo, texto: texto.trim(), categoria: actual.titulo,
-        partidos: [], clubes, tabla: { tipo, filas: actual.filas, colores, hasta }, ocultar: conCat ? ocultos : [...ocultos, "categoria"],
-        fondo: fondo?.img, oscurecer: oscurecer / 100 });
-    } else {
-      dibujarTodas(canvasRef.current, { cfg, imagenes, dominio, tipo, titulo, colores, tablas: lista,
-        subtitulo: [tipo === "goleadores" && `Los ${MAX_GOLEADORES} primeros de cada categoría`, nombreZona, torneo, hasta].filter(Boolean).join(" · "),
-        nota: tipo === "goleadores" && datos.conOtros ? `Se suman los goles de: ${zona.golesZonas.map(r => r.nombre).join(", ")}` : "" });
-    }
-  }, [datos, listo, tipo, lista, actual, diseno, tamano, titulo, texto, conCat, ocultos, fondo, oscurecer]); // eslint-disable-line react-hooks/exhaustive-deps
+    dibujar(canvasRef.current, nroHoja, false);
+  }, [datos, listo, tipo, lista, actual, diseno, tamano, titulo, texto, conCat, ocultos, fondo, oscurecer, division, nroHoja]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tituloImagen = [titulo || TITULOS[tipo], datos?.zona, actual?.titulo].filter(Boolean).join(" · ");
-  const vista = <VistaFlyer canvasRef={canvasRef} listo={listo} error={error || (datos && !lista.length)} titulo={tituloImagen} ancho={ancho} />;
+  const claveImagen = JSON.stringify([tipo, titulo, actual ? [actual.id, diseno, tamano, texto, conCat, ocultos, fondo?.img.src, oscurecer] : division]);
+  const flecha = (nombre, signo, paso, si) => <button aria-label={nombre} disabled={!si} onClick={() => setHoja(nroHoja + paso)}
+    style={{ border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, width: 44, height: 36, fontSize: 18, fontWeight: 700, color: si ? "#1a3a2a" : "#d1d5db", cursor: si ? "pointer" : "default" }}>{signo}</button>;
+  const vista = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+      <VistaFlyer canvasRef={canvasRef} listo={listo} error={error || (datos && !lista.length)} titulo={tituloImagen} ancho={ancho} />
+      {cantidad > 1 && (
+        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 14, fontSize: 13, fontWeight: 700, color: "#374151" }}>
+          {flecha("Imagen anterior", "‹", -1, nroHoja > 0)}
+          <span aria-live="polite">Imagen {nroHoja + 1} de {cantidad}</span>
+          {flecha("Imagen siguiente", "›", 1, nroHoja < cantidad - 1)}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <Modal titulo="Flyer de la zona" onClose={onClose} ancho={ancho ? 860 : undefined}>
@@ -111,7 +152,7 @@ export default function FlyerTablasModal({ zonaRef, ligaId, zona, grupos, clubes
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {conGoleadores && (
             <Campo label="Contenido">
-              <div style={chips}>{[["posiciones", "Posiciones"], ["goleadores", "Goleadores"]].map(([id, nombre]) => <Chip key={id} activo={tipo === id} onClick={() => { setTipo(id); setSel("todas"); }}>{nombre}</Chip>)}</div>
+              <div style={chips}>{[["posiciones", "Posiciones"], ["goleadores", "Goleadores"]].map(([id, nombre]) => <Chip key={id} activo={tipo === id} onClick={() => { setTipo(id); setSel("todas"); setHoja(0); }}>{nombre}</Chip>)}</div>
             </Campo>
           )}
           {datos && !lista.length && <div style={{ fontSize: 13, color: "#6b7280" }}>{tipo === "goleadores" ? "Todavía no hay goles cargados en esta zona." : "No hay tablas para mostrar en esta zona."}</div>}
@@ -123,7 +164,24 @@ export default function FlyerTablasModal({ zonaRef, ligaId, zona, grupos, clubes
               </SelectAdmin>
             </Campo>
           )}
-          {listo && !actual && <div style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>Es una imagen larga, para WhatsApp. Mandala en HD o como documento para que se lea bien.</div>}
+          {listo && !actual && (
+            <Campo label="Imagen">
+              <div style={chips}>{[[true, "Dividir en varias"], [false, "Una sola"]].map(([v, nombre]) => <Chip key={nombre} activo={dividir === v} onClick={() => cambiarDivision({ dividir: v })}>{nombre}</Chip>)}</div>
+              {dividir && (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 4 }}>
+                  {[["ancho", "Tablas a lo ancho", 3], ["largo", "Tablas a lo largo", 4]].map(([id, nombre, max]) => (
+                    <div key={id} role="group" aria-label={nombre} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                      <span style={{ fontSize: 12, color: "#374151" }}>{nombre}</span>
+                      <div style={chips}>{Array.from({ length: max }, (_, n) => n + 1).map(n => <Chip key={n} activo={division[id] === n} onClick={() => cambiarDivision({ [id]: n })}>{n}</Chip>)}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div aria-live="polite" style={{ fontSize: 12, color: "#6b7280" }}>
+                {dividir ? `${lista.length} tablas en ${cantidad === 1 ? "1 imagen" : `${cantidad} imágenes`}. Con menos tablas por imagen, se lee mejor en WhatsApp.` : "Es una imagen larga. Mandala en HD o como documento para que se lea bien."}
+              </div>
+            </Campo>
+          )}
           {actual && <>
             <Campo label="Diseño"><div style={chips}>{DISENOS.map(d => <Chip key={d.id} activo={diseno === d.id} onClick={() => setDiseno(d.id)}>{d.nombre}</Chip>)}</div></Campo>
             <Campo label="Tamaño"><div style={chips}>{TAMANOS.map(t => <Chip key={t.id} activo={tamano === t.id} onClick={() => setTamano(t.id)}>{t.nombre}</Chip>)}</div></Campo>
@@ -135,7 +193,8 @@ export default function FlyerTablasModal({ zonaRef, ligaId, zona, grupos, clubes
             <FondoFlyer fondo={fondo} setFondo={setFondo} oscurecer={oscurecer} setOscurecer={setOscurecer} setError={setError} />
           </>}
           <ErrorFlyer error={error} />
-          <BotonesFlyer canvasRef={canvasRef} listo={listo} nombre={["flyer", tituloImagen, actual ? tamano : "todas"].join(" ")} titulo={tituloImagen} dominio={datos?.dominio} setError={setError} />
+          <BotonesFlyer canvasRef={canvasRef} listo={listo} nombre={["flyer", tituloImagen, actual ? tamano : "todas"].join(" ")} titulo={tituloImagen} dominio={datos?.dominio} setError={setError}
+            hojas={listo ? { cantidad, actual: nroHoja, clave: claveImagen, dibujar: (canvas, i) => dibujar(canvas, i, true) } : null} />
         </div>
         {ancho && vista}
       </div>

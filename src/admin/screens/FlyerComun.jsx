@@ -1,7 +1,7 @@
 // Partes que comparten las ventanas de flyers (FlyerModal y FlyerTablasModal)
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { BtnPrimary, Campo, Spinner } from "../AdminUI";
-import { compartirCanvas, nombreArchivo } from "../../compartir";
+import { compartirCanvas, compartirArchivos, archivoDeCanvas, nombreArchivo } from "../../compartir";
 import { PARTES } from "./flyerDatos";
 
 const boton = { border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, padding: "8px 12px", fontSize: 12, fontWeight: 700, color: "#1a3a2a", cursor: "pointer" };
@@ -57,16 +57,50 @@ export function FondoFlyer({ fondo, setFondo, oscurecer, setOscurecer, setError 
   );
 }
 
-// Compartir (celular), Copiar imagen (compu) y Descargar
-export function BotonesFlyer({ canvasRef, listo, nombre, titulo, dominio, setError }) {
+// Compartir (celular), Copiar imagen (compu) y Descargar.
+// hojas: para sacar una o varias imágenes con más definición que la vista previa,
+// { cantidad, actual, clave, dibujar(canvas, i) }; clave cambia cuando cambia lo dibujado.
+// Sin hojas, sale lo que está en la vista previa.
+export function BotonesFlyer({ canvasRef, listo, nombre, titulo, dominio, setError, hojas }) {
   const [copiado, setCopiado] = useState(false);
   const [saliendo, setSaliendo] = useState(false);
   const relojRef = useRef(null);
-  const quieto = !listo || saliendo;
+  const [preparadas, setPreparadas] = useState(null);   // { clave, archivos }
+  const esCelu = window.matchMedia("(pointer: coarse)").matches && !!navigator.canShare;
+  const cantidad = hojas?.cantidad || 1, clave = hojas?.clave;
+
+  async function armarHojas(sigue = () => true) {
+    const lienzo = document.createElement("canvas"), archivos = [];
+    try {
+      for (let i = 0; i < cantidad && sigue(); i++) {
+        hojas.dibujar(lienzo, i);
+        archivos.push(await archivoDeCanvas(lienzo, nombreArchivo(nombre) + (cantidad > 1 ? `-${i + 1}-de-${cantidad}` : "")));
+      }
+    } finally { lienzo.width = lienzo.height = 0; }   // libera la memoria enseguida
+    return archivos;
+  }
+
+  // El celular solo deja compartir apenas se toca el botón: las imágenes se preparan antes
+  const preparar = esCelu && listo && !!hojas;
+  useEffect(() => {
+    if (!preparar) return;
+    let vivo = true;
+    const reloj = setTimeout(() => {
+      armarHojas(() => vivo).then(archivos => { if (vivo) setPreparadas({ clave, archivos }); })
+        .catch(e => { if (vivo) setError("No se pudo preparar la imagen: " + e.message); });
+    }, 500);
+    return () => { vivo = false; clearTimeout(reloj); };
+  }, [preparar, clave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const preparando = preparar && preparadas?.clave !== clave;
+  const quieto = !listo || saliendo || preparando;
 
   async function sacar(soloDescargar) {
     setSaliendo(true); setError("");
-    try { await compartirCanvas(canvasRef.current, { nombreArchivo: nombreArchivo(nombre), titulo, url: `https://${dominio}`, soloDescargar }); }
+    try {
+      const opciones = { titulo, url: `https://${dominio}`, soloDescargar };
+      if (hojas) await compartirArchivos(preparar ? preparadas.archivos : await armarHojas(), opciones);
+      else await compartirCanvas(canvasRef.current, { nombreArchivo: nombreArchivo(nombre), ...opciones });
+    }
     catch (e) { setError("No se pudo guardar el flyer: " + e.message); }
     finally { setSaliendo(false); }
   }
@@ -75,7 +109,9 @@ export function BotonesFlyer({ canvasRef, listo, nombre, titulo, dominio, setErr
   async function copiar() {
     setError("");
     try {
-      const imagen = new Promise((ok, mal) => canvasRef.current.toBlob(b => b ? ok(b) : mal(new Error("sin imagen")), "image/png"));
+      const lienzo = hojas ? document.createElement("canvas") : canvasRef.current;
+      if (hojas) hojas.dibujar(lienzo, hojas.actual);
+      const imagen = new Promise((ok, mal) => lienzo.toBlob(b => b ? ok(b) : mal(new Error("sin imagen")), "image/png"));
       await navigator.clipboard.write([new ClipboardItem({ "image/png": imagen })]);
       setCopiado(true);
       clearTimeout(relojRef.current);
@@ -83,18 +119,18 @@ export function BotonesFlyer({ canvasRef, listo, nombre, titulo, dominio, setErr
     } catch { setError("El navegador no dejó copiar la imagen. Usá Descargar."); }
   }
 
-  const esCelu = window.matchMedia("(pointer: coarse)").matches && !!navigator.canShare;
+  const varias = cantidad > 1 ? ` las ${cantidad}` : "";
   const puedeCopiar = !esCelu && !!navigator.clipboard?.write && !!window.ClipboardItem;
   return (
     <>
       <div style={{ display: "flex", gap: 8 }}>
-        {esCelu && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(false)}>Compartir</BtnPrimary></div>}
-        {puedeCopiar && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={copiar}>{copiado ? "✓ Copiada" : "Copiar imagen"}</BtnPrimary></div>}
+        {esCelu && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(false)}>{preparando ? "Preparando…" : "Compartir" + varias}</BtnPrimary></div>}
+        {puedeCopiar && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={copiar}>{copiado ? "✓ Copiada" : varias ? `Copiar la ${hojas.actual + 1}` : "Copiar imagen"}</BtnPrimary></div>}
         {puedeCopiar
-          ? <button style={{ ...boton, borderRadius: 10, fontSize: 13, padding: "10px 16px" }} disabled={quieto} onClick={() => sacar(true)}>Descargar</button>
-          : <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(true)}>Descargar</BtnPrimary></div>}
+          ? <button style={{ ...boton, borderRadius: 10, fontSize: 13, padding: "10px 16px" }} disabled={quieto} onClick={() => sacar(true)}>{saliendo ? "Preparando…" : "Descargar" + varias}</button>
+          : <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(true)}>{saliendo ? "Preparando…" : "Descargar" + varias}</BtnPrimary></div>}
       </div>
-      {puedeCopiar && <div role="status" style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>{copiado ? "Lista: pegala en WhatsApp Web con Ctrl+V." : "Copiala y pegala en WhatsApp Web, sin descargar."}</div>}
+      {puedeCopiar && <div role="status" style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>{copiado ? "Lista: pegala en WhatsApp Web con Ctrl+V." : varias ? "Se copia la que estás viendo: pasá a la siguiente y copiala también." : "Copiala y pegala en WhatsApp Web, sin descargar."}</div>}
     </>
   );
 }

@@ -234,25 +234,45 @@ export async function imagenFecha({ cfg, titulo, subtitulo, detalle, jornada, pa
 // ── Compartir ──────────────────────────────────────────────────────────────
 // Abre el menú de compartir del celular con la imagen; si no se puede, la descarga.
 // Devuelve "compartido" | "descargado" | "cancelado".
-export async function compartirCanvas(canvas, { nombreArchivo, titulo, url = location.origin, soloDescargar = false }) {
+export async function compartirCanvas(canvas, { nombreArchivo, ...opciones }) {
+  return compartirArchivos([await archivoDeCanvas(canvas, nombreArchivo)], opciones);
+}
+
+// Cuánto se puede agrandar un dibujo para que salga con la mayor definición: hasta el triple.
+// El iPhone no pasa de 16,7 millones de puntos por imagen; en la compu, las largas
+// salen más grandes. Más que eso no suma (WhatsApp en HD las lleva a unos 4000 de lado) y tarda.
+export function escalaMaxima(ancho, alto) {
+  const limite = window.matchMedia?.("(pointer: coarse)").matches ? 16e6 : Math.min(30e6, 16e6 * Math.max(1, alto / ancho));
+  return Math.min(3, Math.sqrt(limite / (ancho * alto)));
+}
+
+export async function archivoDeCanvas(canvas, nombre) {
   const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
-  const archivo = new File([blob], `${nombreArchivo}.png`, { type: "image/png" });
+  if (!blob) throw new Error("la imagen es demasiado grande para este dispositivo");
+  return new File([blob], `${nombre}.png`, { type: "image/png" });
+}
+
+// Una o varias imágenes juntas
+export async function compartirArchivos(archivos, { titulo, url = location.origin, soloDescargar = false }) {
   // En el celu (pantalla táctil) abre el menú de compartir; en la compu, descarga
   const esCelu = window.matchMedia?.("(pointer: coarse)").matches;
-  if (!soloDescargar && esCelu && navigator.canShare?.({ files: [archivo] })) {
+  if (!soloDescargar && esCelu && navigator.canShare?.({ files: archivos })) {
     try {
-      await navigator.share({ files: [archivo], title: titulo, text: `${titulo} · ${url}` });
+      await navigator.share({ files: archivos, title: titulo, text: `${titulo} · ${url}` });
       return "compartido";
     } catch (e) {
       if (e?.name === "AbortError") return "cancelado";
     }
   }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = archivo.name;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  for (const [i, archivo] of archivos.entries()) {
+    if (i) await new Promise(r => setTimeout(r, 400));   // muy seguidas, el navegador pierde alguna
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(archivo);
+    a.download = archivo.name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
   return "descargado";
 }
 

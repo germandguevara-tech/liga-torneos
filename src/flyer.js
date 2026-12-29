@@ -1,6 +1,6 @@
 // Flyers para las redes: una fecha (admin/screens/FlyerModal.jsx) o las posiciones o los goleadores
 // de una categoría (admin/screens/FlyerTablasModal.jsx). Los datos salen de la liga; el fondo es uno de los diseños o una imagen elegida por el admin.
-import { ANCHO, FUENTE, cargarEscudo, escudosDe, dibujarEscudo, recortar, textoAjustado, textoCategoria, dia } from "./compartir";
+import { ANCHO, FUENTE, cargarEscudo, escudosDe, dibujarEscudo, recortar, textoAjustado, textoCategoria, dia, escalaMaxima } from "./compartir";
 import { colorDeFila } from "./utils/tablaPosiciones";
 
 export const TAMANOS = [
@@ -352,14 +352,16 @@ function dibujarTabla(ctx, { tabla, y, lugar, historia, escudos, acento, X, W })
 // resultados: { tipo: "cruces" | "grilla", cats } muestra todas las categorías (cada partido trae sus celdas).
 // tabla: { tipo: "posiciones" | "goleadores", filas, colores, hasta } en lugar de los partidos.
 // fondo: imagen propia (opcional) y oscurecer (0 a 0.8), para que se lea lo de arriba.
-export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, partidos, clubes, imagenes, conResultados, resultados, tabla, fondo, oscurecer = 0.55, ocultar = [], ...datos }) {
+export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, partidos, clubes, imagenes, conResultados, resultados, tabla, fondo, oscurecer = 0.55, ocultar = [], grande = false, ...datos }) {
   const va = parte => !ocultar.includes(parte);
   const categoria = va("categoria") && datos.categoria, dominio = va("sitio") && datos.dominio;
   const lugarTorneo = [resultados && "Resultados", va("zona") && datos.zona, va("torneo") && datos.torneo].filter(Boolean).join(" · ");
   const alto = (TAMANOS.find(t => t.id === tamano) || TAMANOS[0]).alto;
   const historia = tamano === "historia";
-  canvas.width = ANCHO; canvas.height = alto;
+  const escala = grande ? escalaMaxima(ANCHO, alto) : 1;   // grande: con la mayor definición
+  canvas.width = Math.round(ANCHO * escala); canvas.height = Math.round(alto * escala);
   const ctx = canvas.getContext("2d");
+  ctx.scale(escala, escala); ctx.imageSmoothingQuality = "high";
   // Con un color de liga muy claro, los fondos oscuros usan ese color más profundo
   const original = cfg.color || "#1a3a2a";
   const color = diseno !== "claro" && luz(original) > 0.22 ? mezclar(original, "#000000", 0.6) : original;
@@ -405,7 +407,7 @@ export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, parti
   const abajo = sobreImagen ? letra : diseno === "claro" ? "#374151" : diseno === "cancha" ? BLANCO : letra;
 
   // Sobre una foto, los textos llevan sombra para que se lean aunque sea clara
-  const sombra = si => { ctx.shadowColor = si && sobreImagen ? "rgba(0,0,0,0.75)" : "transparent"; ctx.shadowBlur = si && sobreImagen ? 16 : 0; };
+  const sombra = si => { ctx.shadowColor = si && sobreImagen ? "rgba(0,0,0,0.75)" : "transparent"; ctx.shadowBlur = si && sobreImagen ? 16 * escala : 0; };
 
   // ── Encabezado ──
   sombra(true);

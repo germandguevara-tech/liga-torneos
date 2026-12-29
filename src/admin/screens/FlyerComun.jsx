@@ -1,8 +1,10 @@
-// Partes que comparten las ventanas de flyers (FlyerModal y FlyerTablasModal)
+// Partes que comparten las ventanas de flyers (FlyerModal, FlyerTablasModal y FlyerFixtureModal)
 import { useState, useRef, useEffect } from "react";
 import { BtnPrimary, Campo, Spinner } from "../AdminUI";
 import { compartirCanvas, compartirArchivos, archivoDeCanvas, nombreArchivo } from "../../compartir";
+import { imprimirHojas } from "../../imprimir";
 import { PARTES } from "./flyerDatos";
+import { Chip } from "./FixturePorCruce";
 
 const boton = { border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, padding: "8px 12px", fontSize: 12, fontWeight: 700, color: "#1a3a2a", cursor: "pointer" };
 
@@ -149,3 +151,49 @@ export function VistaFlyer({ canvasRef, listo, error, titulo, ancho }) {
   );
 }
 
+// Flechas para ver cada imagen, cuando son varias
+export function PaginasFlyer({ hoja, cantidad, setHoja, nombre = "Imagen" }) {
+  if (cantidad < 2) return null;
+  const flecha = (signo, paso, si) => (
+    <button aria-label={`${nombre} ${paso < 0 ? "anterior" : "siguiente"}`} disabled={!si} onClick={() => setHoja(hoja + paso)}
+      style={{ border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, width: 44, height: 36, fontSize: 18, fontWeight: 700, color: si ? "#1a3a2a" : "#d1d5db", cursor: si ? "pointer" : "default" }}>{signo}</button>
+  );
+  return (
+    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 14, fontSize: 13, fontWeight: 700, color: "#374151" }}>
+      {flecha("‹", -1, hoja > 0)}
+      <span aria-live="polite">{nombre} {hoja + 1} de {cantidad}</span>
+      {flecha("›", 1, hoja < cantidad - 1)}
+    </div>
+  );
+}
+
+// Cuántos cuadros van a lo ancho y a lo largo. que: "Tablas", "Fechas"
+export function ElegirDivision({ que, ancho, largo, maxAncho = 3, maxLargo = 4, onCambio }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 4 }}>
+      {[["ancho", ancho, maxAncho], ["largo", largo, maxLargo]].map(([id, valor, max]) => (
+        <div key={id} role="group" aria-label={`${que} a lo ${id}`} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+          <span style={{ fontSize: 12, color: "#374151" }}>{que} a lo {id}</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{Array.from({ length: max }, (_, n) => n + 1).map(n => <Chip key={n} activo={valor === n} onClick={() => onCambio({ [id]: n })}>{n}</Chip>)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// hojas: { cantidad, dibujar(canvas, i) }
+export function BotonImprimir({ listo, hojas, vertical, titulo, setError }) {
+  const [armando, setArmando] = useState(false);
+  async function imprimir() {
+    setArmando(true); setError("");
+    try { await imprimirHojas({ ...hojas, vertical, titulo }); }
+    catch (e) { setError("No se pudo imprimir: " + e.message); }
+    finally { setArmando(false); }
+  }
+  return (
+    <>
+      <BtnPrimary fullWidth disabled={!listo || armando} onClick={imprimir}>{armando ? "Preparando…" : "🖨️ Imprimir o guardar PDF"}</BtnPrimary>
+      <div style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>En la ventana que se abre elegí tu impresora, o «Guardar como PDF» para mandarlo por WhatsApp.</div>
+    </>
+  );
+}

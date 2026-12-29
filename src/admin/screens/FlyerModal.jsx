@@ -1,10 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { getDocs, collection } from "firebase/firestore";
 import { Modal, Campo, InputAdmin, SelectAdmin } from "../AdminUI";
 import { Chip } from "./FixturePorCruce";
 import { useAncho } from "./TablasZona";
 import { QueMostrar, FondoFlyer, BotonesFlyer, ErrorFlyer, VistaFlyer } from "./FlyerComun";
-import { useQueMostrar, datosDelFlyer, chipsFlyer as chips } from "./flyerDatos";
+import { useQueMostrar, datosDelFlyer, clubesDePartidos, chipsFlyer as chips } from "./flyerDatos";
 import { cargarImagenes, celdaResultado, dibujarFlyer, DISENOS, TAMANOS } from "../../flyer";
 
 // Arma el flyer de una fecha para las redes. Solo lee los partidos: no guarda ni cambia nada.
@@ -36,7 +35,7 @@ function conCeldas(lista, partidos, categorias) {
 // Solo con "Todas las categorías"
 const MODOS = [["partidos", "Partidos"], ["cruces", "Resultados por cruce"], ["grilla", "Resultados en grilla"]];
 
-export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categorias, clubes, partidos, catInicial, onClose }) {
+export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categorias, clubes, partidos, catInicial, solapas, onClose }) {
   const ancho = useAncho();
   const canvasRef = useRef(null);
   const [datos,     setDatos]     = useState(null);   // liga, zona, torneo e imágenes
@@ -61,14 +60,7 @@ export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categori
     (async () => {
       const { z, zona, ...comunes } = await datosDelFlyer(zonaRef, ligaId);
       const grupo = grupoId && (z.grupos || []).length > 1 ? z.grupos.find(g => g.id === grupoId)?.nombre : "";
-      // En los interzonales el rival es de otra zona: se busca entre los clubes del torneo
-      const deLaFecha = [...new Set(Object.values(partidos).flat().flatMap(p => [p.localId, p.visitanteId]).filter(Boolean))];
-      let todos = clubes;
-      if (deLaFecha.some(id => !clubes.some(c => c.docId === id))) {
-        const snap = await getDocs(collection(zonaRef.parent.parent, "clubes"));
-        todos = snap.docs.map(x => ({ docId: x.id, ...x.data() }));
-      }
-      todos = todos.filter(c => deLaFecha.includes(c.docId));
+      const todos = await clubesDePartidos(zonaRef, clubes, Object.values(partidos).flat());
       const imagenes = await cargarImagenes({ cfg: comunes.cfg, clubes: todos });
       if (vivo) setDatos({ ...comunes, imagenes, clubes: todos, zona: [zona, grupo].filter(Boolean).join(" · ") });
     })().catch(e => { if (vivo) setError("No se pudo armar el flyer: " + e.message); });
@@ -94,6 +86,7 @@ export default function FlyerModal({ zonaRef, ligaId, grupoId, jornada, categori
       <div style={{ display: "grid", gridTemplateColumns: ancho ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
         {!ancho && vista}
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {solapas}
           <Campo label="Diseño">
             <div style={chips}>{DISENOS.map(d => <Chip key={d.id} activo={diseno === d.id} onClick={() => setDiseno(d.id)}>{d.nombre}</Chip>)}</div>
           </Campo>

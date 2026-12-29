@@ -1,6 +1,6 @@
 // Datos y opciones que comparten las ventanas de flyers (las piezas visibles están en FlyerComun)
 import { useState } from "react";
-import { getDoc, doc } from "firebase/firestore";
+import { getDoc, getDocs, collection, doc } from "firebase/firestore";
 import { db } from "../../firebase";
 
 export const chipsFlyer = { display: "flex", gap: 6, flexWrap: "wrap" };
@@ -36,4 +36,16 @@ export async function datosDelFlyer(zonaRef, ligaId) {
     z, zona: z.nombre || "", torneo: comp.data()?.nombre || "",
     dominio: (d.sitio?.dominios || [])[0] || window.location.host.replace(/^www\./, ""),
   };
+}
+
+// Los clubes que juegan esos partidos. En los interzonales el rival es de otra zona: se busca
+// entre los del torneo
+export async function clubesDePartidos(zonaRef, clubes, partidos) {
+  const ids = new Set(partidos.flatMap(p => [p.localId, p.visitanteId]).filter(Boolean));
+  let todos = clubes;
+  if ([...ids].some(id => !clubes.some(c => c.docId === id))) {
+    const snap = await getDocs(collection(zonaRef.parent.parent, "clubes"));
+    todos = snap.docs.map(x => ({ docId: x.id, ...x.data() }));
+  }
+  return todos.filter(c => ids.has(c.docId));
 }

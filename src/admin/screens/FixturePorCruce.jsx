@@ -10,6 +10,7 @@ import { GolesModal, PartidoRowInline, LibreRow } from "./FixtureAdmin";
 import { InterzonalLibreModal, FechaInterzonalModal } from "./InterzonalModales";
 import { deshacerInterzonal, quitarFechaInterzonal } from "../interzonal";
 import FlyerModal from "./FlyerModal";
+import FlyerFixtureModal from "./FlyerFixtureModal";
 
 // Fixture publicado: arriba tres filas de botones (categoría, rueda, fecha) y abajo la fecha
 // entera. "Todas" muestra cada cruce de clubes con todas sus categorías (en la compu, una
@@ -134,7 +135,7 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
   const [fechaIZ,      setFechaIZ]      = useState(false);  // ventana de fecha interzonal
   const conInterzonal = puedeArmar && !grupoId;             // solo en zonas de liga
   const [moviendo,     setMoviendo]     = useState(false);
-  const [flyer,        setFlyer]        = useState(false);  // ventana para armar el flyer de la fecha
+  const [flyer,        setFlyer]        = useState("");     // ventana de flyers: "fecha" o "completo"
 
   const filtrar = lista => grupoId ? lista.filter(p => p.grupoId === grupoId) : lista;
 
@@ -316,6 +317,11 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
   }
 
   if (!resumen || jornadaSel == null) return <Spinner />;
+  const solapasFlyer = (
+    <div role="group" aria-label="Qué flyer" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {[["fecha", `Fecha ${jornadaSel}`], ["completo", "Fixture completo"]].map(([id, nombre]) => <Chip key={id} activo={flyer === id} onClick={() => setFlyer(id)}>{nombre}</Chip>)}
+    </div>
+  );
   if (jornadas.length === 0) return <EmptyState emoji="📋" titulo="Sin partidos" descripcion="Todavía no hay partidos en este fixture" />;
 
   const delaFechaCat = delaCat(todosDeLaFecha).filter(p => !p.esLibre);
@@ -419,7 +425,7 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
           </div>
         )}
         {editDia === null && partidos && !cargando && (
-          <button style={btnChico} onClick={() => setFlyer(true)} title="Armar una imagen de esta fecha para las redes">🖼️ Flyer</button>
+          <button style={btnChico} onClick={() => setFlyer("fecha")} title="Armar una imagen de esta fecha, o el fixture completo para imprimir o compartir">🖼️ Flyer</button>
         )}
         {editDia !== null && (
           <>
@@ -444,9 +450,13 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
           zonaRef={zonaRef} onAplicar={aplicar} ancho={ancho} />
       )}
 
-      {flyer && partidos && (
+      {flyer === "completo" && (
+        <FlyerFixtureModal zonaRef={zonaRef} ligaId={ligaId} grupoId={grupoId} categorias={categorias} clubes={clubes}
+          partidos={resumen} catInicial={catSel} solapas={solapasFlyer} onClose={() => setFlyer("")} />
+      )}
+      {flyer === "fecha" && partidos && (
         <FlyerModal zonaRef={zonaRef} ligaId={ligaId} grupoId={grupoId} jornada={jornadaSel} categorias={categorias} clubes={clubes}
-          partidos={partidos} catInicial={catSel} onClose={() => setFlyer(false)} />
+          partidos={partidos} catInicial={catSel} solapas={solapasFlyer} onClose={() => setFlyer("")} />
       )}
       {libreIZ && (
         <InterzonalLibreModal zonaRef={zonaRef} categorias={categorias} jornada={jornadaSel} club={libreIZ}

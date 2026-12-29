@@ -5,7 +5,7 @@ import { getDoc, collection, doc } from "firebase/firestore";
 import { Modal, Campo, InputAdmin, SelectAdmin } from "../AdminUI";
 import { Chip } from "./FixturePorCruce";
 import { useAncho } from "./TablasZona";
-import { QueMostrar, FondoFlyer, BotonesFlyer, ErrorFlyer, VistaFlyer } from "./FlyerComun";
+import { QueMostrar, FondoFlyer, BotonesFlyer, ErrorFlyer, VistaFlyer, PaginasFlyer, ElegirDivision } from "./FlyerComun";
 import { useQueMostrar, datosDelFlyer, chipsFlyer as chips } from "./flyerDatos";
 import { partidosDeZona } from "../sanciones";
 import { textoCategoria } from "../../compartir";
@@ -130,18 +130,10 @@ export default function FlyerTablasModal({ zonaRef, ligaId, zona, grupos, clubes
 
   const tituloImagen = [titulo || TITULOS[tipo], datos?.zona, actual?.titulo].filter(Boolean).join(" · ");
   const claveImagen = JSON.stringify([tipo, titulo, actual ? [actual.id, diseno, tamano, texto, conCat, ocultos, fondo?.img.src, oscurecer] : division]);
-  const flecha = (nombre, signo, paso, si) => <button aria-label={nombre} disabled={!si} onClick={() => setHoja(nroHoja + paso)}
-    style={{ border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, width: 44, height: 36, fontSize: 18, fontWeight: 700, color: si ? "#1a3a2a" : "#d1d5db", cursor: si ? "pointer" : "default" }}>{signo}</button>;
   const vista = (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
       <VistaFlyer canvasRef={canvasRef} listo={listo} error={error || (datos && !lista.length)} titulo={tituloImagen} ancho={ancho} />
-      {cantidad > 1 && (
-        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 14, fontSize: 13, fontWeight: 700, color: "#374151" }}>
-          {flecha("Imagen anterior", "‹", -1, nroHoja > 0)}
-          <span aria-live="polite">Imagen {nroHoja + 1} de {cantidad}</span>
-          {flecha("Imagen siguiente", "›", 1, nroHoja < cantidad - 1)}
-        </div>
-      )}
+      <PaginasFlyer hoja={nroHoja} cantidad={cantidad} setHoja={setHoja} />
     </div>
   );
 
@@ -167,16 +159,7 @@ export default function FlyerTablasModal({ zonaRef, ligaId, zona, grupos, clubes
           {listo && !actual && (
             <Campo label="Imagen">
               <div style={chips}>{[[true, "Dividir en varias"], [false, "Una sola"]].map(([v, nombre]) => <Chip key={nombre} activo={dividir === v} onClick={() => cambiarDivision({ dividir: v })}>{nombre}</Chip>)}</div>
-              {dividir && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 4 }}>
-                  {[["ancho", "Tablas a lo ancho", 3], ["largo", "Tablas a lo largo", 4]].map(([id, nombre, max]) => (
-                    <div key={id} role="group" aria-label={nombre} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                      <span style={{ fontSize: 12, color: "#374151" }}>{nombre}</span>
-                      <div style={chips}>{Array.from({ length: max }, (_, n) => n + 1).map(n => <Chip key={n} activo={division[id] === n} onClick={() => cambiarDivision({ [id]: n })}>{n}</Chip>)}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {dividir && <ElegirDivision que="Tablas" ancho={division.ancho} largo={division.largo} onCambio={cambiarDivision} />}
               <div aria-live="polite" style={{ fontSize: 12, color: "#6b7280" }}>
                 {dividir ? `${lista.length} tablas en ${cantidad === 1 ? "1 imagen" : `${cantidad} imágenes`}. Con menos tablas por imagen, se lee mejor en WhatsApp.` : "Es una imagen larga. Mandala en HD o como documento para que se lea bien."}
               </div>

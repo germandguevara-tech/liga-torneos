@@ -13,6 +13,7 @@ import {
   resumenPorJugador, exportarTarjetasExcel, nombreFecha, esJornadaPO,
   datosDeOtrasZonas, dnisDe, claveAcumulada, sancionesSinTerminar,
 } from "../sanciones";
+import { Ic } from "../../Icono";
 
 const fechaCorta = iso => { if (!iso) return ""; const [, m, d] = iso.split("-"); return `${d}/${m}`; };
 const normal = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -20,7 +21,6 @@ const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
 const sel = { border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 10px", fontSize: 12, background: "#f0fdf4", outline: "none", minWidth: 0 };
 const chip = (bg, color) => ({ fontSize: 11, background: bg, color, padding: "2px 8px", borderRadius: 20, fontWeight: 600, whiteSpace: "nowrap" });
 const btnChico = { background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#374151", whiteSpace: "nowrap" };
-const ICONO = { amarilla: "🟨", roja: "🟥", azul: "🟦" };
 const ahora = () => Date.now();   // hora de carga (se llama al guardar)
 
 // Día de una fecha del club (para "Vuelve Fecha 7 (21/03)")
@@ -197,7 +197,7 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
               <Card>
                 {pendVis.map((p, i) => (
                   <div key={p.clave} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: i ? "1px solid #fef3c7" : "none", background: "#fffbeb", flexWrap: ancho ? "nowrap" : "wrap" }}>
-                    <span style={{ fontSize: 18 }}>{p.origenTipo === "roja" ? "🟥" : "🟨"}</span>
+                    <span style={{ fontSize: 18 }}><Ic n={p.origenTipo === "roja" ? "roja" : "amarilla"} /></span>
                     <div style={{ flex: 1, minWidth: 160 }}>
                       <div style={{ fontWeight: 700, fontSize: 13, color: "#111827" }}>{p.nombre}</div>
                       <div style={{ fontSize: 11, color: "#6b7280", marginTop: 1 }}>{p.clubNombre} · {nombreCat(p.catId)} — {p.texto}</div>
@@ -218,7 +218,7 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
               <Card>
                 {arrastres.map((s, i) => (
                   <div key={s.clave} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: i ? "1px solid #fee2e2" : "none", background: "#fef2f2", flexWrap: ancho ? "nowrap" : "wrap" }}>
-                    <span style={{ fontSize: 18 }}>⏭️</span>
+                    <span style={{ fontSize: 18 }}><Ic n="siguiente" /></span>
                     <div style={{ flex: 1, minWidth: 160 }}>
                       <div style={{ fontWeight: 700, fontSize: 13, color: "#111827" }}>{s.jugadorNombre}</div>
                       <div style={{ fontSize: 11, color: "#6b7280", marginTop: 1 }}>
@@ -236,10 +236,10 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
 
           <SeccionLabel>Activos</SeccionLabel>
           {activos.length === 0
-            ? <EmptyState emoji="✅" titulo="Sin sancionados activos" descripcion="No hay jugadores con suspensiones pendientes" />
+            ? <EmptyState icono="listo" titulo="Sin sancionados activos" descripcion="No hay jugadores con suspensiones pendientes" />
             : <ListaSuspensiones lista={activos} partidos={partidos} ancho={ancho}
                 acciones={s => <>
-                  <button onClick={() => setModal({ editar: s })} title="Editar" style={btnChico}>✏️</button>
+                  <button onClick={() => setModal({ editar: s })} title="Editar" style={btnChico}><Ic n="lapiz" /></button>
                   <button onClick={() => marcarCumplida(s, true)} style={{ ...btnChico, background: "#dcfce7", border: "none", color: "#166534" }}>✓ Cumplida</button>
                   <button onClick={() => setPendingDel(s)} title="Borrar" style={{ ...btnChico, color: "#dc2626", borderColor: "#fecaca" }}>✕</button>
                 </>} />}
@@ -250,7 +250,7 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
               <ListaSuspensiones lista={cumplidas} partidos={partidos} ancho={ancho} apagada
                 acciones={s => <>
                   <span style={chip(s.modoCumplida === "auto" ? "#e0f2fe" : "#f0fdf4", s.modoCumplida === "auto" ? "#0369a1" : "#166534")}>{s.modoCumplida === "auto" ? "Auto ✓" : s.modoCumplida === "pasada" ? "Pasó a otro torneo" : "Manual ✓"}</span>
-                  <button onClick={() => marcarCumplida(s, false)} title="Volver a activa" style={btnChico}>↩ Deshacer</button>
+                  <button onClick={() => marcarCumplida(s, false)} title="Volver a activa" style={btnChico}><Ic n="volver" /> Deshacer</button>
                   <button onClick={() => setPendingDel(s)} title="Borrar" style={{ ...btnChico, color: "#dc2626", borderColor: "#fecaca" }}>✕</button>
                 </>} />
             </>
@@ -262,11 +262,11 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
               <Card>
                 {descartadas.map((s, i) => (
                   <div key={s.docId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: i ? "1px solid #f0fdf4" : "none", opacity: 0.8 }}>
-                    <span>{s.origen?.tipo === "roja" ? "🟥" : "🟨"}</span>
+                    <span><Ic n={s.origen?.tipo === "roja" ? "roja" : "amarilla"} /></span>
                     <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: "#374151" }}>
                       <b>{s.jugadorNombre}</b> · {s.clubNombre} · {s.categoriaNombre} <span style={{ color: "#9ca3af" }}>— {s.motivo}</span>
                     </div>
-                    <button onClick={() => setPendingDel({ ...s, deshacer: true })} style={btnChico}>↩ Volver a pendientes</button>
+                    <button onClick={() => setPendingDel({ ...s, deshacer: true })} style={btnChico}><Ic n="volver" /> Volver a pendientes</button>
                   </div>
                 ))}
               </Card>
@@ -527,18 +527,18 @@ function VistaTarjetas({ tarjetas, clubes, categorias, nombreCat, pendientes, re
             Fechas <input type="number" min="1" placeholder="1" value={desde} onChange={e => setDesde(e.target.value)} style={{ ...sel, width: 54 }} />
             a <input type="number" min="1" placeholder={String(maxJ)} value={hasta} onChange={e => setHasta(e.target.value)} style={{ ...sel, width: 54 }} />
           </span>}
-          <button onClick={exportar} disabled={filas.length === 0} style={{ ...btnChico, opacity: filas.length ? 1 : 0.5 }}>📥 Exportar a Excel</button>
+          <button onClick={exportar} disabled={filas.length === 0} style={{ ...btnChico, opacity: filas.length ? 1 : 0.5 }}><Ic n="bajar" /> Exportar a Excel</button>
         </div>
       </Card>
 
-      {filas.length === 0 ? <EmptyState emoji="🟨" titulo="Sin tarjetas" descripcion="No hay tarjetas cargadas con estos filtros" /> : (
+      {filas.length === 0 ? <EmptyState icono="amarilla" titulo="Sin tarjetas" descripcion="No hay tarjetas cargadas con estos filtros" /> : (
         <Card>
           <div style={{ display: "grid", gridTemplateColumns: cols, gap: 6, padding: "8px 14px", background: "#dcfce7", fontSize: 11, fontWeight: 700, color: "#166534", alignItems: "center" }}>
             <span>Jugador</span>
             {ancho && <><span>Club</span><span>Categoría</span></>}
-            <span style={{ textAlign: "center" }} title="Amarillas">🟨</span>
-            <span style={{ textAlign: "center" }} title="Rojas">🟥</span>
-            {conAzul && <span style={{ textAlign: "center" }} title="Azules">🟦</span>}
+            <span style={{ textAlign: "center" }} title="Amarillas"><Ic n="amarilla" /></span>
+            <span style={{ textAlign: "center" }} title="Rojas"><Ic n="roja" /></span>
+            {conAzul && <span style={{ textAlign: "center" }} title="Azules"><Ic n="azul" /></span>}
             {ancho && <span />}
           </div>
           {filas.map(f => {
@@ -575,7 +575,7 @@ function VistaTarjetas({ tarjetas, clubes, categorias, nombreCat, pendientes, re
           <div>
             {detalle.tarjetas.map((t, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 0", borderTop: i ? "1px solid #f0fdf4" : "none", fontSize: 13 }}>
-                <span>{ICONO[t.tipo]}</span>
+                <span><Ic n={t.tipo} /></span>
                 <span style={{ width: 96, color: "#6b7280", fontSize: 12 }}>{t.etiqueta}{t.fecha ? <span style={{ display: "block", fontSize: 10 }}>{fechaCorta(t.fecha)}</span> : null}</span>
                 <span style={{ flex: 1 }}>vs <b style={{ fontWeight: 600 }}>{t.rivalNombre}</b></span>
               </div>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc } from "firebase/firestore";
 import { Card } from "./AdminUI";
+import { Ic } from "../Icono";
 
 // Rearma desde cero el resumen de partidos de cada categoría de la zona
 // (zonas/{zona}/resumenPartidos/{categoria}), que es lo que lee la app pública.
@@ -51,7 +52,7 @@ export default function ReconstruirResumen({ zonaRef, compRef }) {
       </div>
       <button onClick={reconstruir} disabled={trabajando}
         style={{ alignSelf: "flex-start", background: "#fff", color: "#166534", border: "1.5px solid #bbf7d0", borderRadius: 10, padding: "8px 14px", fontSize: 13, fontWeight: 600, cursor: trabajando ? "default" : "pointer" }}>
-        {trabajando ? "Reconstruyendo..." : "🔄 Reconstruir resumen"}
+        {trabajando ? "Reconstruyendo..." : <><Ic n="actualizar" /> Reconstruir resumen</>}
       </button>
       {estado && <div style={{ fontSize: 12, color: estado.startsWith("No") ? "#b91c1c" : "#166534" }}>{estado}</div>}
     </Card>

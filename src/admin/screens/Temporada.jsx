@@ -5,6 +5,7 @@ import { db, storage } from "../../firebase";
 import { usePuede, useAlcance } from "../permisos";
 import BorrarModal from "../BorrarModal";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import { Ic } from "../../Icono";
 
 export default function Temporada({ liga, temporada, onBack, onSeleccionarCompetencia }) {
   const puedeArmar = usePuede()(liga.docId, "armado");
@@ -145,7 +146,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
           </div>
         )}
         {cargando ? <Spinner /> : competencias.length === 0 && !error ? (
-          <EmptyState emoji="🎯" titulo="Sin competencias" descripcion={puedeCrear ? "Creá la primera competencia de esta temporada" : "No tenés competencias asignadas en esta temporada"} />
+          <EmptyState icono="copa" titulo="Sin competencias" descripcion={puedeCrear ? "Creá la primera competencia de esta temporada" : "No tenés competencias asignadas en esta temporada"} />
         ) : (
           <>
             <SeccionLabel>Competencias</SeccionLabel>
@@ -156,7 +157,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
                   <div style={{ width: 42, height: 42, borderRadius: 12, background: "#e0f2fe", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0, overflow: "hidden" }}>
                     {comp.logoUrl
                       ? <img src={comp.logoUrl} alt={comp.nombre} style={{ width: 42, height: 42, objectFit: "cover" }} />
-                      : "🎯"
+                      : <span style={{ color: "#1a3a2a" }}><Ic n="copa" /></span>
                     }
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -168,11 +169,11 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
                     onClick={e => abrirEditar(e, comp)}
                     style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px", flexShrink: 0 }}
                     title="Editar"
-                  >✏️</button>
+                  ><Ic n="lapiz" /></button>
                   {puedeCrear && <button
                     onClick={e => { e.stopPropagation(); setPendingDelete(comp); }}
                     style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}
-                  >🗑</button>}
+                  ><Ic n="basura" /></button>}
                   </>}
                   <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
                 </div>
@@ -209,7 +210,7 @@ export default function Temporada({ liga, temporada, onBack, onSeleccionarCompet
                 borderRadius: 10, padding: "8px 14px", cursor: "pointer",
                 fontSize: 13, color: "#166534", fontWeight: 600,
               }}>
-                📷 {logoPreview ? "Cambiar logo" : "Subir logo"}
+                <Ic n="camara" /> {logoPreview ? "Cambiar logo" : "Subir logo"}
                 <input type="file" accept="image/*" onChange={handleLogoChange} style={{ display: "none" }} />
               </label>
             </div>

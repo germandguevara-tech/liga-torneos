@@ -8,6 +8,7 @@ import {
   puntosPierna, resultadoCruce, tieneResultado, textoOrigen, clubDeOrigen, aplicarOrigenes,
   quienesDependen, nombreCruce, cargarTablasGrupos, textoDia, armarLlave,
 } from "../playoff";
+import { Ic } from "../../Icono";
 
 const btnIcono = { background: "none", border: "1px solid #dcfce7", borderRadius: 8, padding: "4px 9px", cursor: "pointer", fontSize: 13, color: "#6b7280" };
 
@@ -71,7 +72,7 @@ export function TabPlayOff({ zonaRef, tipoZona, grupos, clubes, categorias, tipo
       )}
 
       {tipoPlayoff === "categoria" && (categorias.length === 0 ? (
-        <EmptyState emoji="⚠️" titulo="Sin categorías" descripcion="No hay categorías configuradas en Participantes." />
+        <EmptyState icono="alerta" titulo="Sin categorías" descripcion="No hay categorías configuradas en Participantes." />
       ) : (
         <>
           <Card>
@@ -136,7 +137,7 @@ function GestorCopas({ copasRef, zonaRef, clubes, categorias, grupos, tablasArgs
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {copas.length === 0 && !puedeArmar && <EmptyState emoji="🏆" titulo="Sin copas" descripcion="Todavía no se armó el play off." />}
+      {copas.length === 0 && !puedeArmar && <EmptyState icono="copa" titulo="Sin copas" descripcion="Todavía no se armó el play off." />}
       {copas.map(copa => (
         <CopaPlayOff key={copa.docId} copa={copa} copaDocRef={doc(copasRef, copa.docId)} zonaRef={zonaRef}
           clubes={clubes} categorias={categorias} grupos={grupos} tablasGrupo={tablasGrupo} modo={modo}
@@ -270,7 +271,7 @@ function CopaPlayOff({ copa, copaDocRef, zonaRef, clubes, categorias, grupos, ta
             </>
           ) : (
             <>
-              <div style={{ flex: 1, fontWeight: 700, fontSize: 16, color: "#1a3a2a" }}>🏆 {copa.nombre}</div>
+              <div style={{ flex: 1, fontWeight: 700, fontSize: 16, color: "#1a3a2a" }}><Ic n="copa" /> {copa.nombre}</div>
               <div style={{ display: "flex", background: "#f0fdf4", borderRadius: 10, padding: 2 }}>
                 {[["lista", "Lista"], ["llave", "Llave"]].map(([v, t]) => (
                   <button key={v} onClick={() => cambiarVista(v)}
@@ -279,9 +280,9 @@ function CopaPlayOff({ copa, copaDocRef, zonaRef, clubes, categorias, grupos, ta
                 ))}
               </div>
               {puedeArmar && <>
-                <button onClick={() => setEditandoNombre(true)} style={btnIcono} title="Cambiar nombre">✏️</button>
+                <button onClick={() => setEditandoNombre(true)} style={btnIcono} title="Cambiar nombre"><Ic n="lapiz" /></button>
                 <button onClick={() => setConfirmar({ mensaje: `¿Borrar la copa "${copa.nombre}" con todas sus rondas y resultados?`, accion: onEliminar })}
-                  style={{ ...btnIcono, color: "#ef4444" }} title="Borrar copa">🗑️</button>
+                  style={{ ...btnIcono, color: "#ef4444" }} title="Borrar copa"><Ic n="basura" /></button>
               </>}
             </>
           )}
@@ -307,7 +308,7 @@ function CopaPlayOff({ copa, copaDocRef, zonaRef, clubes, categorias, grupos, ta
             {ramas.length === 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div style={{ fontSize: 13, color: "#6b7280" }}>Armá toda la llave de una vez, o agregá las rondas de a una.</div>
-                {puedeArmar && <BtnPrimary onClick={() => setArmando(true)} fullWidth>🏆 Armar llave completa</BtnPrimary>}
+                {puedeArmar && <BtnPrimary onClick={() => setArmando(true)} fullWidth><Ic n="copa" /> Armar llave completa</BtnPrimary>}
               </div>
             )}
             {puedeArmar && (
@@ -409,8 +410,8 @@ function RamaPlayOff({ rama, ramas, ctx, clubes, categorias, grupos, tablasGrupo
         {puedeArmar && !editandoNombre && <>
           <button onClick={() => onMover(-1)} disabled={primera} style={{ ...btnIcono, opacity: primera ? 0.3 : 1 }} title="Subir">↑</button>
           <button onClick={() => onMover(1)} disabled={ultima} style={{ ...btnIcono, opacity: ultima ? 0.3 : 1 }} title="Bajar">↓</button>
-          <button onClick={() => { setNombreEdit(rama.nombre); setEditandoNombre(true); }} style={btnIcono} title="Cambiar nombre">✏️</button>
-          <button onClick={onBorrar} style={{ ...btnIcono, color: "#ef4444" }} title="Borrar ronda">🗑️</button>
+          <button onClick={() => { setNombreEdit(rama.nombre); setEditandoNombre(true); }} style={btnIcono} title="Cambiar nombre"><Ic n="lapiz" /></button>
+          <button onClick={onBorrar} style={{ ...btnIcono, color: "#ef4444" }} title="Borrar ronda"><Ic n="basura" /></button>
         </>}
       </div>
 
@@ -496,7 +497,7 @@ function CruceCard({ p, nombre, ramas, ctx, clubes, puedeArmar, puedeResultados,
           {nombre}{p.idaVuelta ? " · ida y vuelta" : ""}
         </span>
         {puedeArmar && <>
-          <button onClick={onEditar} style={{ ...btnIcono, padding: "2px 7px", fontSize: 12 }} title="Editar cruce">✏️</button>
+          <button onClick={onEditar} style={{ ...btnIcono, padding: "2px 7px", fontSize: 12 }} title="Editar cruce"><Ic n="lapiz" /></button>
           <button onClick={onBorrar} style={{ ...btnIcono, padding: "2px 7px", fontSize: 12, color: "#ef4444" }} title="Borrar cruce">✕</button>
         </>}
       </div>
@@ -510,7 +511,7 @@ function CruceCard({ p, nombre, ramas, ctx, clubes, puedeArmar, puedeResultados,
       {!listos && (
         <div style={{ padding: "6px 10px", fontSize: 11, color: "#9ca3af", borderTop: "1px solid #f3f4f6" }}>
           {[origenDe(p, "local"), origenDe(p, "visitante")].some(o => !o || o.tipo === "pendiente")
-            ? "Falta elegir los clubes: tocá ✏️ cuando se sepa o se sortee."
+            ? <>Falta elegir los clubes: tocá <Ic n="lapiz" /> cuando se sepa o se sortee.</>
             : "Los clubes se completan solos cuando se sepa quién juega."}
         </div>
       )}
@@ -520,10 +521,10 @@ function CruceCard({ p, nombre, ramas, ctx, clubes, puedeArmar, puedeResultados,
         </div>
       )}
       {r.falta && (
-        <div style={{ padding: "7px 10px", fontSize: 12, fontWeight: 600, color: "#92400e", background: "#fffbeb", borderTop: "1px solid #fde68a" }}>⚠️ {r.falta}</div>
+        <div style={{ padding: "7px 10px", fontSize: 12, fontWeight: 600, color: "#92400e", background: "#fffbeb", borderTop: "1px solid #fde68a" }}><Ic n="alerta" /> {r.falta}</div>
       )}
       {avisos.map(a => (
-        <div key={a} style={{ padding: "7px 10px", fontSize: 12, color: "#991b1b", background: "#fef2f2", borderTop: "1px solid #fecaca" }}>⚠️ {a}</div>
+        <div key={a} style={{ padding: "7px 10px", fontSize: 12, color: "#991b1b", background: "#fef2f2", borderTop: "1px solid #fecaca" }}><Ic n="alerta" /> {a}</div>
       ))}
     </div>
   );
@@ -782,7 +783,7 @@ function ModalArmarLlave({ onArmar, onCerrar }) {
         </div>
       )}
       <div style={{ fontSize: 12, color: "#6b7280" }}>
-        Los cruces de la primera ronda quedan "A definir": los completás con ✏️ (a mano, por sorteo o con el puesto de cada grupo).
+        Los cruces de la primera ronda quedan "A definir": los completás con <Ic n="lapiz" /> (a mano, por sorteo o con el puesto de cada grupo).
         Después podés cambiar cualquier cruce, o agregar a mano una ronda antes (un repechaje) y subirla con ↑.
       </div>
       <BtnPrimary disabled={guardando} fullWidth onClick={async () => { setGuardando(true); await onArmar({ n, tercerPuesto: n > 2 && tercer, sorteo: n > 2 && sorteo }); }}>
@@ -1069,8 +1070,8 @@ function ModalResultado({ partido, pierna, clubes, categorias, ctx, onGuardar, o
               const goles = x.goles.filter(g => !g.enContra).reduce((s, g) => s + (g.cantidad || 1), 0);
               return (
                 <button onClick={() => setGolesDe(id)} style={{ marginTop: 6, background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 600, color: "#166534", cursor: "pointer" }}>
-                  ⚽🟨 Goles y tarjetas
-                  {(goles || x.tarjetas.length) ? <span style={{ fontWeight: 500, color: "#6b7280" }}> · {goles ? `⚽ ${goles}` : ""}{n("amarilla") ? ` 🟨 ${n("amarilla")}` : ""}{n("roja") ? ` 🟥 ${n("roja")}` : ""}{n("azul") ? ` 🟦 ${n("azul")}` : ""}</span> : null}
+                  <Ic n="pelota" /> <Ic n="amarilla" /> Goles y tarjetas
+                  {(goles || x.tarjetas.length) ? <span style={{ fontWeight: 500, color: "#6b7280" }}> · {goles > 0 && <><Ic n="pelota" /> {goles}</>}{["amarilla", "roja", "azul"].map(t => n(t) > 0 && <span key={t}> <Ic n={t} /> {n(t)}</span>)}</span> : null}
                 </button>
               );
             })()}
@@ -1095,7 +1096,7 @@ function ModalResultado({ partido, pierna, clubes, categorias, ctx, onGuardar, o
             <div style={{ color: "#374151" }}>Global: <b>{nomDe(partido.localId)} {vista.l}</b> - <b>{vista.v} {nomDe(partido.visitanteId)}</b></div>
           )}
           {vista.completo && vista.ganadorId && <div style={{ color: "#166534", fontWeight: 700 }}>✓ Pasa {nomDe(vista.ganadorId)}{vista.pen ? " por penales" : ""}</div>}
-          {vista.completo && vista.falta && <div style={{ color: "#92400e", fontWeight: 600 }}>⚠️ {vista.falta}</div>}
+          {vista.completo && vista.falta && <div style={{ color: "#92400e", fontWeight: 600 }}><Ic n="alerta" /> {vista.falta}</div>}
           {!vista.completo && <div style={{ color: "#6b7280" }}>Falta la {vuelta ? "ida" : "vuelta"} para saber quién pasa.</div>}
         </div>
       )}

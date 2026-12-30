@@ -109,9 +109,9 @@ export default function RegistroLiga({ liga, onBack }) {
         )}
 
         {!puedeTodas && competencias?.length === 0 ? (
-          <EmptyState emoji="🕓" titulo="Sin competencias" descripcion="No tenés competencias asignadas en esta liga" />
+          <EmptyState icono="historial" titulo="Sin competencias" descripcion="No tenés competencias asignadas en esta liga" />
         ) : cargando && entradas.length === 0 ? <Spinner /> : entradas.length === 0 && !error ? (
-          <EmptyState emoji="🕓" titulo="Sin cambios" descripcion="Todavía no hay cambios registrados con estos filtros" />
+          <EmptyState icono="historial" titulo="Sin cambios" descripcion="Todavía no hay cambios registrados con estos filtros" />
         ) : (
           <>
             {porDia.map(g => (

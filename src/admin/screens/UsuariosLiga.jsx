@@ -8,6 +8,7 @@ import { functions } from "../../firebase";
 import { cargarCompetencias } from "../registro";
 import { PERMISOS, normalizarUsuario, useAlcance } from "../permisos";
 import { HeaderAdmin, Card, Modal, ConfirmModal, BtnPrimary, Campo, InputAdmin, EmptyState, Spinner } from "../AdminUI";
+import { Ic } from "../../Icono";
 
 const llamar = httpsCallable(functions, "usuariosLiga");
 const LABEL = Object.fromEntries(PERMISOS.map(p => [p.id, p.label]));
@@ -92,7 +93,7 @@ export default function UsuariosLiga({ liga, onBack }) {
         )}
 
         {cargando ? <Spinner /> : usuarios.length === 0 && !error ? (
-          <EmptyState emoji="👥" titulo="Sin usuarios" descripcion="Creá un usuario para delegar la carga de resultados, goleadores, tarjetas..." />
+          <EmptyState icono="personas" titulo="Sin usuarios" descripcion="Creá un usuario para delegar la carga de resultados, goleadores, tarjetas..." />
         ) : <div className="admin-grilla">{usuarios.map(u => {
           const otras = Object.keys(u.permisos).filter(l => l !== liga.docId);
           return (
@@ -115,11 +116,11 @@ export default function UsuariosLiga({ liga, onBack }) {
                   {otras.length > 0 && <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 4 }}>También en: {otras.join(", ")}</div>}
                 </div>
                 <button title="Permisos" onClick={() => setModal({ tipo: "permisos", usuario: u })}
-                  style={{ background: "none", border: "none", cursor: "pointer", fontSize: 15, padding: "4px" }}>✏️</button>
+                  style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px" }}><Ic n="lapiz" /></button>
                 <button title="Cambiar contraseña" onClick={() => setModal({ tipo: "password", usuario: u })}
-                  style={{ background: "none", border: "none", cursor: "pointer", fontSize: 15, padding: "4px" }}>🔑</button>
+                  style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px" }}><Ic n="llave" /></button>
                 <button title="Sacar de la liga" onClick={() => setQuitar(u)}
-                  style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px" }}>🗑</button>
+                  style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px" }}><Ic n="basura" /></button>
               </div>
             </Card>
           );
@@ -273,7 +274,7 @@ function ModalPermisos({ ligaId, usuario, competencias, puedeTodas, onClose, onL
   const [error,     setError]     = useState("");
 
   async function guardar() {
-    if (permisos.length === 0) return setError("Elegí al menos un permiso (para sacarlo de la liga, usá 🗑)");
+    if (permisos.length === 0) return setError("Elegí al menos un permiso (para sacarlo de la liga, usá el tacho)");
     const competenciasFinal = competenciasElegidas(todas, comps);
     if (!competenciasFinal) return setError("Tildá al menos una competencia");
     setGuardando(true);

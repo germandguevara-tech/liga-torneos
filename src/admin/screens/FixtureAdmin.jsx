@@ -8,6 +8,7 @@ import { useReglasZona } from "../reglasZona";
 import FixtureFechas, { BarraFixture, hayAlgunResultado, CompletarFechas, sumarDias, useOrdenFechas, FlechasFecha } from "./FixturePorCruce";
 import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { usePuedeAca, CompetenciaActualContext } from "../permisos";
+import { Ic } from "../../Icono";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
 // El elemento fijo (slot más alto, o null/LIBRE para N impar) alterna local/visitante.
@@ -49,7 +50,7 @@ function calcRondas(slots) {
 export default function FixtureAdmin({ zonaRef, zona, ligaId, clubes, categorias, publicado, onPublicado, onEditarFixture }) {
   const puedeArmar = usePuedeAca()("armado");
   if (!publicado && !puedeArmar) {
-    return <EmptyState emoji="📋" titulo="Fixture sin publicar" descripcion="Cuando se publique el fixture vas a poder cargar los partidos acá" />;
+    return <EmptyState icono="planilla" titulo="Fixture sin publicar" descripcion="Cuando se publique el fixture vas a poder cargar los partidos acá" />;
   }
   const sortedClubes = [...clubes].sort((a, b) => a.nombre.localeCompare(b.nombre));
   const sortedCats   = [...categorias].sort((a, b) => (a.orden ?? 9999) - (b.orden ?? 9999));
@@ -194,7 +195,7 @@ function PrePublicacion({ zonaRef, zona, clubes, categorias, onPublicado }) {
       {/* Selector de modo */}
       <Card>
         <div style={{ padding: "12px 16px", display: "flex", gap: 8 }}>
-          {[["automatico", "⚡ Round-robin"], ["manual", "✏️ Manual"]].map(([m, label]) => (
+          {[["automatico", <><Ic n="rayo" /> Round-robin</>], ["manual", <><Ic n="lapiz" /> Manual</>]].map(([m, label]) => (
             <button key={m} onClick={() => { setModo(m); setError(""); }}
               style={{ flex: 1, background: modo === m ? "#1a3a2a" : "#f0fdf4", color: modo === m ? "#4ade80" : "#374151", border: modo === m ? "none" : "1.5px solid #dcfce7", borderRadius: 10, padding: "10px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
               {label}
@@ -338,7 +339,7 @@ function PrePublicacion({ zonaRef, zona, clubes, categorias, onPublicado }) {
       {puedePublicar && (
         <button onClick={publicar} disabled={publicando}
           style={{ background: publicando ? "#6b7280" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 12, padding: "15px 16px", cursor: publicando ? "not-allowed" : "pointer", fontSize: 14, fontWeight: 700, width: "100%", marginTop: 4 }}>
-          {publicando ? "Publicando..." : `🚀 Publicar torneo · ${totalActivos} partidos × ${categorias.length} categoría${categorias.length !== 1 ? "s" : ""}`}
+          {publicando ? "Publicando..." : <><Ic n="enviar" /> Publicar torneo · {totalActivos} partidos × {categorias.length} categoría{categorias.length !== 1 ? "s" : ""}</>}
         </button>
       )}
     </>
@@ -487,7 +488,7 @@ function PostPublicacion({ zonaRef, zona, clubes, categorias, ligaId, onEditarFi
     finally { setExportando(false); }
   }
 
-  if (categorias.length === 0) return <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Este torneo no tiene categorías configuradas" />;
+  if (categorias.length === 0) return <EmptyState icono="planilla" titulo="Sin categorías" descripcion="Este torneo no tiene categorías configuradas" />;
 
 
   return (
@@ -538,7 +539,7 @@ export function BotonAleatorio({ onClick }) {
   return (
     <button type="button" onClick={onClick} title="Reparte los clubes en los números al azar. Cada vez que lo tocás, cambia."
       style={{ background: "#fff", border: "1px solid #bbf7d0", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontSize: 12, fontWeight: 700, color: "#15803d" }}>
-      🎲 Aleatorio
+      <Ic n="dado" /> Aleatorio
     </button>
   );
 }
@@ -642,17 +643,17 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
     : <span style={{ fontSize: 10, color: "#6b7280" }}>{jugado ? "Jugado" : "Sin jugar"}</span>;
   const acciones = (
     <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
-      {sinGoles && <span title="Sin goles/tarjetas cargados" style={{ fontSize: 14 }}>⚠️</span>}
+      {sinGoles && <span title="Sin goles/tarjetas cargados" style={{ fontSize: 14 }}><Ic n="alerta" /></span>}
       {partido.jugado && puedePlanilla && (
         <button onClick={onAbrirGoles}
           style={{ background: "none", border: "1px solid #dcfce7", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontSize: 11, color: "#374151", fontWeight: 600, whiteSpace: "nowrap" }}>
-          ⚽ Goles / Tarjetas
+          <Ic n="pelota" /> Goles / Tarjetas
         </button>
       )}
       {ruta && (
         <button onClick={() => setVerHistorial(true)} title="Historial de cambios"
           style={{ background: "none", border: "1px solid #e5e7eb", borderRadius: 8, padding: "3px 7px", cursor: "pointer", fontSize: 12 }}>
-          🕓
+          <Ic n="historial" />
         </button>
       )}
       {isDirty && puedeResultado && (
@@ -733,18 +734,18 @@ export function PartidoRowInline({ partido, clubes, onGuardar, onAbrirGoles, rut
             : null}
           <span style={{ fontSize: 11, color: "#6b7280", flex: 1 }}>{puedeResultado ? "Jugado" : (jugado ? "Jugado" : "Sin jugar")}</span>
           {sinGoles && (
-            <span title="Sin goles/tarjetas cargados" style={{ fontSize: 14 }}>⚠️</span>
+            <span title="Sin goles/tarjetas cargados" style={{ fontSize: 14 }}><Ic n="alerta" /></span>
           )}
           {partido.jugado && puedePlanilla && (
             <button onClick={onAbrirGoles}
               style={{ background: "none", border: "1px solid #dcfce7", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontSize: 11, color: "#374151", fontWeight: 600 }}>
-              ⚽ Goles / Tarjetas
+              <Ic n="pelota" /> Goles / Tarjetas
             </button>
           )}
           {ruta && (
             <button onClick={() => setVerHistorial(true)} title="Historial de cambios"
               style={{ background: "none", border: "1px solid #e5e7eb", borderRadius: 8, padding: "3px 7px", cursor: "pointer", fontSize: 12 }}>
-              🕓
+              <Ic n="historial" />
             </button>
           )}
           {isDirty && puedeResultado && (

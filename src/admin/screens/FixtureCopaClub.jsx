@@ -7,6 +7,7 @@ import FixtureFechas, { BarraFixture, hayAlgunResultado, FilaBotones, Chip, Comp
 import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { exportarFixtureExcel } from "../utils/exportarExcel";
 import { usePuedeAca } from "../permisos";
+import { Ic } from "../../Icono";
 
 // ── Round-robin Berger con rotación intercalada ───────────────────────────────
 function calcRondas(slots) {
@@ -73,7 +74,7 @@ function Aviso({ children, tipo }) {
 export default function FixtureCopaClub({ zonaRef, zona, grupos, clubes, categorias, gruposFixtureConf, setGruposFixtureConf, publicado, onPublicado, onEditarFixture, ligaId }) {
   const puedeArmar = usePuedeAca()("armado");
   if (!publicado && !puedeArmar) {
-    return <EmptyState emoji="📋" titulo="Fixture sin publicar" descripcion="Cuando se publique el fixture vas a poder cargar los partidos acá" />;
+    return <EmptyState icono="planilla" titulo="Fixture sin publicar" descripcion="Cuando se publique el fixture vas a poder cargar los partidos acá" />;
   }
   if (publicado) {
     return (
@@ -212,7 +213,7 @@ function PrePublicacion({ zonaRef, ligaId, grupos, clubes, categorias, gruposFix
         <button
           onClick={publicar} disabled={publicando}
           style={{ background: publicando ? "#6b7280" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 12, padding: "15px 16px", cursor: publicando ? "not-allowed" : "pointer", fontSize: 14, fontWeight: 700, width: "100%", marginTop: 4 }}>
-          {publicando ? "Publicando..." : `🚀 Publicar torneo · ${grupos.length} grupo${grupos.length !== 1 ? "s" : ""} × ${categorias.length} categoría${categorias.length !== 1 ? "s" : ""}`}
+          {publicando ? "Publicando..." : <><Ic n="enviar" /> Publicar torneo · {grupos.length} grupo{grupos.length !== 1 ? "s" : ""} × {categorias.length} categoría{categorias.length !== 1 ? "s" : ""}</>}
         </button>
       )}
 
@@ -256,7 +257,7 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
   const { orden, mover, puede } = useOrdenFechas(rondas.length, idaYVuelta, assignedKey, setFechas);
   const visible = ji => !fechasBorradas.has(ji);
 
-  if (!grupo) return <EmptyState emoji="🏆" titulo="Seleccioná un grupo" descripcion="" />;
+  if (!grupo) return <EmptyState icono="copa" titulo="Seleccioná un grupo" descripcion="" />;
   if (N < 2)  return <Aviso>El {grupo.nombre} necesita al menos 2 clubes. Agregalos en la pestaña "Participantes".</Aviso>;
 
   const todosAsignados  = assigned.every(id => id !== "");
@@ -324,7 +325,7 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
     return (
       <>
         <div style={{ background: "#f0fdf4", border: "1.5px solid #4ade80", borderRadius: 12, padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 20 }}>✅</span>
+          <span style={{ fontSize: 20 }}><Ic n="listo" /></span>
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{grupo.nombre} confirmado</div>
             <div style={{ fontSize: 12, color: "#6b7280" }}>
@@ -334,7 +335,7 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
           </div>
           <button onClick={onDesconfirmar}
             style={{ background: "#fff7ed", color: "#c2410c", border: "1.5px solid #fed7aa", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 11, fontWeight: 700, flexShrink: 0 }}>
-            ✏️ Re-editar
+            <Ic n="lapiz" /> Re-editar
           </button>
         </div>
         <FixtureGrupoView zonaRef={zonaRef} grupoId={grupo.id} clubes={clubes} categorias={categorias} ligaId={ligaId} idaYVuelta={conf.idaYVuelta} />
@@ -377,7 +378,7 @@ function GrupoFixtureConfig({ grupo, clubes, conf, onConfirmar, onDesconfirmar, 
       {/* Selector de modo */}
       <Card>
         <div style={{ padding: "12px 16px", display: "flex", gap: 8 }}>
-          {[["automatico", "⚡ Round-robin"], ["manual", "✏️ Manual"]].map(([m, label]) => (
+          {[["automatico", <><Ic n="rayo" /> Round-robin</>], ["manual", <><Ic n="lapiz" /> Manual</>]].map(([m, label]) => (
             <button key={m} onClick={() => { setModo(m); setError(""); }}
               style={{ flex: 1, background: modo === m ? "#1a3a2a" : "#f0fdf4", color: modo === m ? "#4ade80" : "#374151", border: modo === m ? "none" : "1.5px solid #dcfce7", borderRadius: 10, padding: "10px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
               {label}
@@ -665,8 +666,8 @@ function PostPublicacion({ zonaRef, zona, grupos, clubes, categorias, ligaId, on
     finally { setExportando(false); }
   }
 
-  if (grupos.length === 0)     return <EmptyState emoji="🏆" titulo="Sin grupos"    descripcion="Este torneo no tiene grupos configurados" />;
-  if (categorias.length === 0) return <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Este torneo no tiene categorías configuradas" />;
+  if (grupos.length === 0)     return <EmptyState icono="copa" titulo="Sin grupos"    descripcion="Este torneo no tiene grupos configurados" />;
+  if (categorias.length === 0) return <EmptyState icono="planilla" titulo="Sin categorías" descripcion="Este torneo no tiene categorías configuradas" />;
 
   return (
     <>

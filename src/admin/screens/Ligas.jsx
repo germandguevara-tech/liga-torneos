@@ -5,6 +5,7 @@ import { db, storage } from "../../firebase";
 import { usePermisos, tieneAlgo } from "../permisos";
 import BorrarModal from "../BorrarModal";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import { Ic } from "../../Icono";
 
 const COLORES_DEFAULT = { colorPrincipal: "#1a3a2a", colorAcento: "#4ade80", colorFondo: "#f0fdf4" };
 
@@ -203,7 +204,7 @@ export default function Ligas({ onSeleccionar }) {
           </div>
         )}
         {cargando ? <Spinner /> : ligas.length === 0 && !error ? (
-          <EmptyState emoji="🏟️" titulo="Sin ligas" descripcion="Creá la primera liga" />
+          <EmptyState icono="copa" titulo="Sin ligas" descripcion="Creá la primera liga" />
         ) : (
           <>
             <SeccionLabel>Ligas registradas</SeccionLabel>
@@ -215,7 +216,7 @@ export default function Ligas({ onSeleccionar }) {
                   <div style={{ width: 42, height: 42, borderRadius: 12, overflow: "hidden", flexShrink: 0, background: liga.configuracion?.colorPrincipal || "#1a3a2a", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {liga.logoUrl
                       ? <img src={liga.logoUrl} alt={liga.nombre} style={{ width: 42, height: 42, objectFit: "cover" }} />
-                      : <span style={{ fontSize: 20 }}>🏟️</span>
+                      : <span style={{ fontSize: 20, color: "#fff" }}><Ic n="copa" /></span>
                     }
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -233,11 +234,11 @@ export default function Ligas({ onSeleccionar }) {
                     onClick={e => abrirEditar(e, liga)}
                     style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px", flexShrink: 0 }}
                     title="Editar"
-                  >✏️</button>
+                  ><Ic n="lapiz" /></button>
                   <button
                     onClick={e => { e.stopPropagation(); setPendingDelete(liga); }}
                     style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}
-                  >🗑</button>
+                  ><Ic n="basura" /></button>
                   </>}
                   <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
                 </div>
@@ -286,7 +287,7 @@ export default function Ligas({ onSeleccionar }) {
                 <img src={logoPreview} alt="preview" style={{ width: 48, height: 48, borderRadius: 10, objectFit: "cover", border: "1px solid #dcfce7", flexShrink: 0 }} />
               )}
               <label style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#f0fdf4", border: "1.5px dashed #86efac", borderRadius: 10, padding: "8px 14px", cursor: "pointer", fontSize: 13, color: "#166534", fontWeight: 600 }}>
-                📷 {logoPreview ? "Cambiar logo" : "Subir logo"}
+                <Ic n="camara" /> {logoPreview ? "Cambiar logo" : "Subir logo"}
                 <input type="file" accept="image/*" onChange={handleLogoChange} style={{ display: "none" }} />
               </label>
             </div>

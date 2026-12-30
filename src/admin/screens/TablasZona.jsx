@@ -6,6 +6,7 @@
 import { useState, useEffect } from "react";
 import { Card, Modal, SelectAdmin, Campo } from "../AdminUI";
 import { colorDeFila, leyendaColores } from "../../utils/tablaPosiciones";
+import { Ic } from "../../Icono";
 
 export function useAncho() {
   const mq = "(min-width: 900px)";
@@ -191,7 +192,7 @@ export function ListaDescuentos({ sanciones, wo, clubes, puedeSancionar, onAgreg
               </span>
               {etiqueta("Manual", "#fee2e2", "#b91c1c")}
               {puedeSancionar && <>
-                <button onClick={() => onEditar(i)} title="Editar" style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 13 }}>✏️</button>
+                <button onClick={() => onEditar(i)} title="Editar" style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 13 }}><Ic n="lapiz" /></button>
                 <button onClick={() => onBorrar(i)} title="Borrar" style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 14 }}>✕</button>
               </>}
             </div>

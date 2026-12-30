@@ -6,7 +6,7 @@ import { usePuede } from "../permisos";
 import BorrarModal from "../BorrarModal";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import MenuPanel from "../MenuPanel";
-import Icono from "../../Icono";
+import Icono, { Ic } from "../../Icono";
 
 const TIPO_LABEL = {
   liga:       "Liga",
@@ -308,7 +308,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
               </div>
             )}
             {cargandoZ ? <Spinner /> : zonas.length === 0 && !errorZ ? (
-              <EmptyState emoji={<span style={{ display: "inline-block", color: "#1a3a2a" }}><Icono nombre="capas" tam={36} /></span>} titulo="Sin zonas" descripcion="Creá la primera zona de esta competencia" />
+              <EmptyState icono="capas" titulo="Sin zonas" descripcion="Creá la primera zona de esta competencia" />
             ) : (
               <>
                 <SeccionLabel>Zonas</SeccionLabel>
@@ -337,7 +337,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
             </div>}
             {errorC && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorC}</div>}
             {cargandoC ? <Spinner /> : clubes.length === 0 ? (
-              <EmptyState emoji="🏟" titulo="Sin clubes" descripcion="Agregá los clubes de esta competencia" />
+              <EmptyState icono="escudo" titulo="Sin clubes" descripcion="Agregá los clubes de esta competencia" />
             ) : <div className="admin-grilla">{clubes.map(club => (
               <Card key={club.docId}>
                 <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 12 }}>
@@ -345,9 +345,9 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{club.nombre}</div>
                   {puedeArmar && <>
                   <button onClick={() => { setModalEditClub(club); setEditNombreClub(club.nombre); setEditLogoPreview(club.logoUrl || null); setEditLogoFile(null); setErrorC(""); }}
-                    style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px" }}>✏️</button>
+                    style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px" }}><Ic n="lapiz" /></button>
                   <button onClick={() => setPendingDelClub(club)}
-                    style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px" }}>🗑</button>
+                    style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px" }}><Ic n="basura" /></button>
                   </>}
                 </div>
               </Card>
@@ -359,7 +359,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         {tab === "jugadores" && (
           <>
             <div onClick={onIrAJugadores} style={{ background: "#1a3a2a", borderRadius: 14, padding: "13px 16px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
-              <div style={{ fontSize: 22 }}>👥</div>
+              <div style={{ fontSize: 22, color: "#4ade80" }}><Ic n="personas" /></div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: "#4ade80" }}>Cargar y editar jugadores</div>
                 <div style={{ fontSize: 12, color: "#bbf7d0", marginTop: 2 }}>Carga masiva con Excel, manual y duplicados</div>
@@ -368,7 +368,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
             </div>
             {errorJ && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorJ}</div>}
             {jugadores === null ? <Spinner /> : jugadores.length === 0 ? (
-              <EmptyState emoji="👥" titulo="Sin jugadores" descripcion="Todavía no hay jugadores cargados en esta competencia" />
+              <EmptyState icono="personas" titulo="Sin jugadores" descripcion="Todavía no hay jugadores cargados en esta competencia" />
             ) : <ResumenJugadores jugadores={jugadores} clubes={clubes} categorias={categorias} />}
           </>
         )}
@@ -384,7 +384,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
             </div>}
             {errorCat && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorCat}</div>}
             {cargandoCat ? <Spinner /> : categorias.length === 0 ? (
-              <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá las categorías de esta competencia" />
+              <EmptyState icono="planilla" titulo="Sin categorías" descripcion="Agregá las categorías de esta competencia" />
             ) : <div className="admin-grilla">{categorias.map((cat, idx) => (
               <Card key={cat.docId}>
                 <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
@@ -394,9 +394,9 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
                   <div style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "#111827" }}>{cat.nombre}</div>
                   {puedeArmar && <>
                   <button onClick={() => { setModalEditCat(cat); setEditNombreCat(cat.nombre); setErrorCat(""); }}
-                    style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px" }}>✏️</button>
+                    style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px" }}><Ic n="lapiz" /></button>
                   <button onClick={() => setPendingDelCat(cat)}
-                    style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px" }}>🗑</button>
+                    style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px" }}><Ic n="basura" /></button>
                   </>}
                 </div>
               </Card>
@@ -437,7 +437,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
                   <img src={logoPreview} alt="preview"
                     style={{ width: 60, height: 60, borderRadius: "50%", objectFit: "cover", border: "2px solid #4ade80", display: "block" }} />
                 ) : (
-                  <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#f0fdf4", border: "2px dashed #86efac", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24 }}>📷</div>
+                  <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#f0fdf4", border: "2px dashed #86efac", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24 }}><Ic n="camara" /></div>
                 )}
                 <input type="file" accept="image/*" style={{ display: "none" }} onChange={e => {
                   const file = e.target.files[0];
@@ -516,7 +516,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
               <label style={{ cursor: "pointer", flexShrink: 0 }}>
                 {editLogoPreview
                   ? <img src={editLogoPreview} alt="preview" style={{ width: 60, height: 60, borderRadius: "50%", objectFit: "cover", border: "2px solid #4ade80", display: "block" }} />
-                  : <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#f0fdf4", border: "2px dashed #86efac", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24 }}>📷</div>
+                  : <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#f0fdf4", border: "2px dashed #86efac", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24 }}><Ic n="camara" /></div>
                 }
                 <input type="file" accept="image/*" style={{ display: "none" }} onChange={e => {
                   const file = e.target.files[0]; if (!file) return;

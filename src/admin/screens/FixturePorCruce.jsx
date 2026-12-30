@@ -11,6 +11,7 @@ import { InterzonalLibreModal, FechaInterzonalModal } from "./InterzonalModales"
 import { deshacerInterzonal, quitarFechaInterzonal } from "../interzonal";
 import FlyerModal from "./FlyerModal";
 import FlyerFixtureModal from "./FlyerFixtureModal";
+import { Ic } from "../../Icono";
 
 // Fixture publicado: arriba tres filas de botones (categoría, rueda, fecha) y abajo la fecha
 // entera. "Todas" muestra cada cruce de clubes con todas sus categorías (en la compu, una
@@ -322,7 +323,7 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
       {[["fecha", `Fecha ${jornadaSel}`], ["completo", "Fixture completo"]].map(([id, nombre]) => <Chip key={id} activo={flyer === id} onClick={() => setFlyer(id)}>{nombre}</Chip>)}
     </div>
   );
-  if (jornadas.length === 0) return <EmptyState emoji="📋" titulo="Sin partidos" descripcion="Todavía no hay partidos en este fixture" />;
+  if (jornadas.length === 0) return <EmptyState icono="planilla" titulo="Sin partidos" descripcion="Todavía no hay partidos en este fixture" />;
 
   const delaFechaCat = delaCat(todosDeLaFecha).filter(p => !p.esLibre);
   const cargados = delaFechaCat.filter(p => p.jugado).length;
@@ -386,18 +387,18 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
         </span>
         <span style={{ fontSize: 12, color: "#6b7280" }}>· {cargados}/{delaFechaCat.length} cargados ·</span>
         {puedeArmar && editDia === null && (
-          <button style={btnChico} onClick={() => setEditDia(diaFecha)}>📅 Cambiar día</button>
+          <button style={btnChico} onClick={() => setEditDia(diaFecha)}><Ic n="fixture" /> Cambiar día</button>
         )}
         {conInterzonal && editDia === null && (
           fechaInterzonal(jornadaSel) && !jugadaJ(jornadaSel)
-            ? <button style={{ ...btnChico, color: "#b91c1c", borderColor: "#fecaca" }} onClick={quitarFechaIZ}>✕ Quitar fecha interzonal</button>
-            : <button style={btnChico} onClick={() => setFechaIZ(true)} title="Agregar una fecha con cruces contra otra zona">🔀 Fecha interzonal</button>
+            ? <button style={{ ...btnChico, color: "#b91c1c", borderColor: "#fecaca" }} onClick={quitarFechaIZ}><Ic n="cruz" /> Quitar fecha interzonal</button>
+            : <button style={btnChico} onClick={() => setFechaIZ(true)} title="Agregar una fecha con cruces contra otra zona"><Ic n="cruzar" /> Fecha interzonal</button>
         )}
         {puedeArmar && editDia === null && (
           <div style={{ position: "relative" }}>
             <button style={btnChico} onClick={() => setMoverAbierto(v => !v)} disabled={moviendo}
               title={jugadaJ(jornadaSel) ? "Esta fecha ya tiene partidos jugados" : "Intercambiar esta fecha con otra"}>
-              {moviendo ? "..." : "⇅ Mover fecha"}
+              {moviendo ? "..." : <><Ic n="mover" /> Mover fecha</>}
             </button>
             {moverAbierto && (
               <>
@@ -425,7 +426,7 @@ export default function FixtureFechas({ zonaRef, categorias, clubes, ligaId, gru
           </div>
         )}
         {editDia === null && partidos && !cargando && (
-          <button style={btnChico} onClick={() => setFlyer("fecha")} title="Armar una imagen de esta fecha, o el fixture completo para imprimir o compartir">🖼️ Flyer</button>
+          <button style={btnChico} onClick={() => setFlyer("fecha")} title="Armar una imagen de esta fecha, o el fixture completo para imprimir o compartir"><Ic n="imagen" /> Flyer</button>
         )}
         {editDia !== null && (
           <>
@@ -479,7 +480,7 @@ function FechaCategoria({ partidos, catId, clubes, ligaId, zonaRef, onAplicar, a
     await escribir(cambios);
     onAplicar(cambios);
   }
-  if (!lista.length) return <EmptyState emoji="📋" titulo="Sin partidos" descripcion="Esta categoría no tiene partidos en esta fecha" />;
+  if (!lista.length) return <EmptyState icono="planilla" titulo="Sin partidos" descripcion="Esta categoría no tiene partidos en esta fecha" />;
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column" }}>
@@ -591,7 +592,7 @@ function FechaTodas({ cruces, libres, categorias, clubes, ligaId, onAplicar, anc
             <span style={{ fontSize: 11, fontWeight: 700, background: "#fef9c3", color: "#854d0e", padding: "2px 8px", borderRadius: 20 }}>LIBRE</span>
             {onInterzonal && (
               <button onClick={() => onInterzonal(id, club?.nombre || nombre)} title="Que juegue con un club libre de otra zona"
-                style={{ ...btnChico, padding: "2px 8px" }}>⇄ Interzonal</button>
+                style={{ ...btnChico, padding: "2px 8px" }}><Ic n="invertir" /> Interzonal</button>
             )}
           </div>
         );
@@ -667,7 +668,7 @@ function BotonGoles({ p, esCambiado, onGoles }) {
   if (!p.jugado || esCambiado(p) || !(puedeAca("goleadores") || puedeAca("tarjetas"))) return null;
   const total = (p.goles || []).reduce((s, g) => s + (g.cantidad || 1), 0);
   const faltan = !p.perdidoAmbos && !p.wo && total !== (p.golesLocal ?? 0) + (p.golesVisitante ?? 0);
-  return <button style={{ ...btnChico, padding: "2px 6px" }} title="Goles y tarjetas" onClick={() => onGoles(p)}>⚽{faltan ? "⚠️" : ""}</button>;
+  return <button style={{ ...btnChico, padding: "2px 6px" }} title="Goles y tarjetas" onClick={() => onGoles(p)}><Ic n="pelota" />{faltan && <Ic n="alerta" />}</button>;
 }
 
 // En la compu: cruces en filas, categorías en columnas
@@ -760,11 +761,11 @@ function CruceCard({ cruce, cats, ...props }) {
           return (
             <div key={c.docId} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 0", borderTop: "1px solid #f9fafb" }}>
               <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: esCambiado(p) ? "#b45309" : "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {c.nombre}{p.postergado && !p.jugado ? " ⏸" : ""}
+                {c.nombre}{p.postergado && !p.jugado && <> <Ic n="pausa" /></>}
               </span>
               <Resultado p={p} {...props} />
               <BotonGoles p={p} esCambiado={esCambiado} onGoles={onGoles} />
-              <button style={{ ...btnChico, padding: "3px 6px", border: "1px solid #e5e7eb" }} title="Historial de cambios" onClick={() => onHistorial(p)}>🕓</button>
+              <button style={{ ...btnChico, padding: "3px 6px", border: "1px solid #e5e7eb" }} title="Historial de cambios" onClick={() => onHistorial(p)}><Ic n="historial" /></button>
             </div>
           );
         })}
@@ -780,13 +781,13 @@ function EstadoCruce({ cruce, relleno }) {
   const iz = ps.find(p => p.esInterzonal)?.interzonal;
   const etiquetaIZ = iz && (
     <div style={{ marginTop: relleno ? 0 : 5, padding: relleno ? "5px 12px" : "2px 6px", background: "#eff6ff", borderRadius: relleno ? 0 : 6, fontSize: 11, fontWeight: 700, color: "#1d4ed8" }}>
-      🔀 Interzonal · {iz.zonaNombre}
+      <Ic n="cruzar" /> Interzonal · {iz.zonaNombre}
     </div>
   );
   if (!postergado && !reprog) return etiquetaIZ || null;
   return (<>{etiquetaIZ}
     <div style={{ marginTop: relleno ? 0 : 5, padding: relleno ? "6px 12px" : "2px 6px", background: "#fff7ed", borderRadius: relleno ? 0 : 6, fontSize: 11, fontWeight: 600, color: "#b45309" }}>
-      {postergado ? "⏸ Postergado — sin día" : `📅 Se juega el ${fechaLeg(reprog)}`}
+      {postergado ? <><Ic n="pausa" /> Postergado — sin día</> : <><Ic n="fixture" /> Se juega el {fechaLeg(reprog)}</>}
       {ps.some(p => p.jugado) && <span style={{ fontWeight: 400 }}> (las sin jugar)</span>}
     </div>
   </>);
@@ -824,8 +825,8 @@ function MenuCelda({ p, fila, elegirModo, puedeResultado, clubes, esCambiado, on
               {op("wo-visitante", `W.O.: no vino ${nomV}`)}
               <div style={{ borderTop: "1px solid #f0fdf4", margin: "3px 0" }} />
             </>}
-            {verGoles && <MenuItem onClick={() => { setAbierto(false); onGoles(p); }}>⚽ Goles y tarjetas{faltan ? " ⚠️" : ""}</MenuItem>}
-            <MenuItem onClick={() => { setAbierto(false); onHistorial(p); }}>🕓 Historial de cambios</MenuItem>
+            {verGoles && <MenuItem onClick={() => { setAbierto(false); onGoles(p); }}><Ic n="pelota" /> Goles y tarjetas{faltan && <> <Ic n="alerta" /></>}</MenuItem>}
+            <MenuItem onClick={() => { setAbierto(false); onHistorial(p); }}><Ic n="historial" /> Historial de cambios</MenuItem>
           </div>
         </>
       )}
@@ -865,15 +866,15 @@ function MenuCalendario({ cruce, onAplicar, hayCambios, onDeshacerInterzonal }) 
 
   return (
     <div style={{ position: "relative", flexShrink: 0 }}>
-      <button style={{ ...btnChico, padding: "3px 8px" }} onClick={() => setAbierto(a => !a)} title="Calendario de este cruce">📅</button>
+      <button style={{ ...btnChico, padding: "3px 8px" }} onClick={() => setAbierto(a => !a)} title="Calendario de este cruce"><Ic n="fixture" /></button>
       {abierto && (
         <div style={{ ...caja, padding: 6, gap: 2 }}>
-          {!postergado && <MenuItem onClick={() => cambiar(() => ({ postergado: true, fechaReprogramada: "" }))}>⏸ Postergar (sin día)</MenuItem>}
-          <MenuItem onClick={() => { setAbierto(false); setReprogramar(reprog || ""); }}>📅 Reprogramar (poner día)</MenuItem>
-          {(postergado || reprog) && <MenuItem onClick={() => cambiar(() => ({ postergado: false, fechaReprogramada: "" }))}>↩ Vuelve al día de la fecha</MenuItem>}
-          <MenuItem onClick={invertir} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : ""}>⇄ Invertir localía</MenuItem>
+          {!postergado && <MenuItem onClick={() => cambiar(() => ({ postergado: true, fechaReprogramada: "" }))}><Ic n="pausa" /> Postergar (sin día)</MenuItem>}
+          <MenuItem onClick={() => { setAbierto(false); setReprogramar(reprog || ""); }}><Ic n="fixture" /> Reprogramar (poner día)</MenuItem>
+          {(postergado || reprog) && <MenuItem onClick={() => cambiar(() => ({ postergado: false, fechaReprogramada: "" }))}><Ic n="volver" /> Vuelve al día de la fecha</MenuItem>}
+          <MenuItem onClick={invertir} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : ""}><Ic n="invertir" /> Invertir localía</MenuItem>
           {onDeshacerInterzonal && ps.some(p => p.esInterzonal) && (
-            <MenuItem onClick={() => { setAbierto(false); onDeshacerInterzonal(cruce); }} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : "Los dos clubes vuelven a quedar libres"}>✕ Deshacer interzonal</MenuItem>
+            <MenuItem onClick={() => { setAbierto(false); onDeshacerInterzonal(cruce); }} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : "Los dos clubes vuelven a quedar libres"}><Ic n="cruz" /> Deshacer interzonal</MenuItem>
           )}
         </div>
       )}
@@ -923,7 +924,7 @@ export function CompletarFechas({ onCompletar, hayDias }) {
   }
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, padding: "8px 12px", fontSize: 12, color: "#374151" }}>
-      <span style={{ fontWeight: 700 }}>📅 Completar días:</span>
+      <span style={{ fontWeight: 700 }}><Ic n="fixture" /> Completar días:</span>
       <span>primera fecha el</span>
       <input type="date" value={inicio} onChange={e => setInicio(e.target.value)}
         style={{ border: "1px solid #d1fae5", borderRadius: 8, padding: "4px 8px", fontSize: 12 }} />
@@ -946,13 +947,13 @@ export function BarraFixture({ exportando, onExportar, errorExport, puedeArmar, 
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span style={{ flex: 1, minWidth: 0, fontSize: 11, color: "#9ca3af" }}>
-          {puedeArmar && hayResultados === true ? "🔒 Con resultados: no se puede editar el fixture" : ""}
+          {puedeArmar && hayResultados === true ? <><Ic n="candado" /> Con resultados: no se puede editar el fixture</> : ""}
         </span>
         <button onClick={onExportar} disabled={exportando} style={{ ...btn, cursor: exportando ? "not-allowed" : "pointer" }}>
-          {exportando ? "Exportando..." : "📥 Excel"}
+          {exportando ? "Exportando..." : <><Ic n="bajar" /> Excel</>}
         </button>
         {puedeArmar && hayResultados === false && (
-          <button onClick={onEditar} style={{ ...btn, color: "#c2410c", border: "1px solid #fed7aa" }}>✏️ Editar fixture</button>
+          <button onClick={onEditar} style={{ ...btn, color: "#c2410c", border: "1px solid #fed7aa" }}><Ic n="lapiz" /> Editar fixture</button>
         )}
       </div>
       {errorExport && (

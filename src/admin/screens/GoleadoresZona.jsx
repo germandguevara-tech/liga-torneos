@@ -7,6 +7,7 @@ import FlyerGoleadoresModal from "./FlyerGoleadoresModal";
 import { partidosDeZona } from "../sanciones";
 import { textoCategoria } from "../../compartir";
 import { calcularGoleadores, golesDeOtrosTorneos, puestos, hastaLaFecha } from "../../utils/goleadores";
+import { Ic } from "../../Icono";
 
 const TONOS = { 1: "#d97706", 2: "#6b7280", 3: "#b45309" };
 const conPuesto = lista => { const n = puestos(lista, g => g.total); return lista.map((g, i) => ({ ...g, puesto: n[i] })); };
@@ -79,7 +80,7 @@ export function TabGoleadoresZona({ zonaRef, ligaId, zona, clubes, categorias })
   if (error) return <div role="alert" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#dc2626", borderRadius: 10, padding: "10px 12px", fontSize: 13 }}>{error}</div>;
   if (!datos) return <Spinner />;
   const { porCategoria, porClub, conOtros, hasta } = datos;
-  if (!porCategoria.length) return <EmptyState emoji="⚽" titulo="Sin goles cargados" descripcion="Los goles se cargan en la pestaña Fixture, en cada partido" />;
+  if (!porCategoria.length) return <EmptyState icono="pelota" titulo="Sin goles cargados" descripcion="Los goles se cargan en la pestaña Fixture, en cada partido" />;
 
   const cat = porCategoria.find(c => c.id === catSel) || porCategoria[0];
   const deClub = porClub.find(x => x.club.docId === clubSel) || porClub[0];
@@ -92,7 +93,7 @@ export function TabGoleadoresZona({ zonaRef, ligaId, zona, clubes, categorias })
           {[["generales", "Generales"], ["club", "Por club"]].map(([id, n]) => <button key={id} aria-pressed={vista === id} style={boton(vista === id)} onClick={() => setVista(id)}>{n}</button>)}
         </div>
         <button onClick={() => setFlyer(true)} title="Armar una imagen de los goleadores"
-          style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, color: "#374151", fontWeight: 600 }}>🖼️ Flyer</button>
+          style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, color: "#374151", fontWeight: 600 }}><Ic n="imagen" /> Flyer</button>
       </div>
       {vista === "generales" ? <>
         <ElegirTabla opciones={porCategoria.map(c => ({ id: c.id, label: c.nombre }))} valor={cat.id} onChange={setCatSel} ancho={ancho} />

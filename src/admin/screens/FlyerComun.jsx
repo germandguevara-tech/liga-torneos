@@ -5,6 +5,7 @@ import { compartirCanvas, compartirArchivos, archivoDeCanvas, nombreArchivo } fr
 import { imprimirHojas } from "../../imprimir";
 import { PARTES } from "./flyerDatos";
 import { Chip } from "./FixturePorCruce";
+import { Ic } from "../../Icono";
 
 const boton = { border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, padding: "8px 12px", fontSize: 12, fontWeight: 700, color: "#1a3a2a", cursor: "pointer" };
 
@@ -207,7 +208,7 @@ export function BotonImprimir({ listo, hojas, vertical, titulo, setError }) {
   }
   return (
     <>
-      <BtnPrimary fullWidth disabled={!listo || armando} onClick={imprimir}>{armando ? "Preparando…" : "🖨️ Imprimir o guardar PDF"}</BtnPrimary>
+      <BtnPrimary fullWidth disabled={!listo || armando} onClick={imprimir}>{armando ? "Preparando…" : <><Ic n="impresora" /> Imprimir o guardar PDF</>}</BtnPrimary>
       <div style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>En la ventana que se abre elegí tu impresora, o «Guardar como PDF» para mandarlo por WhatsApp.</div>
     </>
   );

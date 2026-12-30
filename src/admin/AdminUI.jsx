@@ -1,3 +1,4 @@
+import { Ic } from "../Icono";
 const V = "#1a3a2a";
 const VL = "#4ade80";
 export const sombra = "0 1px 6px rgba(0,0,0,0.06)";
@@ -90,10 +91,10 @@ export function SeccionLabel({ children }) {
   return <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 1.2 }}>{children}</div>;
 }
 
-export function EmptyState({ emoji = "📭", titulo, descripcion }) {
+export function EmptyState({ icono = "bandeja", titulo, descripcion }) {
   return (
     <div style={{ textAlign: "center", padding: "36px 16px", color: "#6b7280" }}>
-      <div style={{ fontSize: 36, marginBottom: 10 }}>{emoji}</div>
+      <div style={{ fontSize: 32, marginBottom: 10, color: "#1a3a2a", opacity: 0.8 }}><Ic n={icono} /></div>
       <div style={{ fontWeight: 700, fontSize: 14, color: "#374151", marginBottom: 4 }}>{titulo}</div>
       {descripcion && <div style={{ fontSize: 13 }}>{descripcion}</div>}
     </div>

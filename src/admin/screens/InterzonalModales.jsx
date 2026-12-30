@@ -4,6 +4,7 @@ import { getDoc } from "firebase/firestore";
 import { Modal, BtnPrimary, Spinner } from "../AdminUI";
 import { zonasHermanas, libresEnFecha, crearInterzonalLibres, crearFechaInterzonal, clubesDeZona } from "../interzonal";
 import { mezclar, BotonAleatorio } from "./FixtureAdmin";
+import { Ic } from "../../Icono";
 
 const caja = { background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, padding: "10px 12px" };
 const sel = { width: "100%", border: "1px solid #d1fae5", borderRadius: 8, padding: "7px 8px", fontSize: 13, background: "#fff" };
@@ -191,7 +192,7 @@ export function FechaInterzonalModal({ zonaRef, categorias, clubesA, ultimaFecha
                         <button onClick={() => setLocal(p => ({ ...p, [c.docId]: (p[c.docId] || "A") === "A" ? "B" : "A" }))}
                           title="Cambiar quién es local"
                           style={{ border: "1px solid #d1fae5", background: "#fff", borderRadius: 8, padding: "4px 8px", fontSize: 11, cursor: "pointer", whiteSpace: "nowrap", maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}>
-                          🏠 {(local[c.docId] || "A") === "A" ? c.nombre : nombreB(r)}
+                          <Ic n="casa" /> {(local[c.docId] || "A") === "A" ? c.nombre : nombreB(r)}
                         </button>
                       ) : <span />}
                     </div>

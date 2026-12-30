@@ -12,12 +12,13 @@ import { db, storage } from "../../firebase";
 import { Modal, BtnPrimary, Campo, InputAdmin, Spinner } from "../AdminUI";
 import { useReglasZona } from "../reglasZona";
 import { usePuedeAca, CompetenciaActualContext } from "../permisos";
+import { Ic } from "../../Icono";
 
 const VACIO = { goles: 0, amarilla: false, roja: false, azul: false };
 const TARJETAS = [
-  { tipo: "amarilla", emoji: "🟨", nombre: "Amarilla" },
-  { tipo: "roja",     emoji: "🟥", nombre: "Roja" },
-  { tipo: "azul",     emoji: "🟦", nombre: "Azul" },
+  { tipo: "amarilla", nombre: "Amarilla" },
+  { tipo: "roja",     nombre: "Roja" },
+  { tipo: "azul",     nombre: "Azul" },
 ];
 const nombreDe = j => `${j.apellido}, ${j.nombre}`;
 const porApellido = (a, b) => (a.apellido || "").localeCompare(b.apellido || "");
@@ -272,7 +273,7 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
                       style={{ flex: 1, minWidth: 0, border: lado === e ? "1px solid #1a3a2a" : "1px solid #d1fae5", borderRadius: 10, padding: "7px 8px", cursor: "pointer",
                         background: lado === e ? "#1a3a2a" : "#fff", color: lado === e ? "#4ade80" : "#374151", fontSize: 12, fontWeight: 700 }}>
                       <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nom[e]}</span>
-                      <span style={{ fontSize: 10, fontWeight: 600, color: lado === e ? "#bbf7d0" : ok ? "#166534" : "#b45309" }}>⚽ {golesCargados(e)} de {resultado[e]}</span>
+                      <span style={{ fontSize: 10, fontWeight: 600, color: lado === e ? "#bbf7d0" : ok ? "#166534" : "#b45309" }}><Ic n="pelota" /> {golesCargados(e)} de {resultado[e]}</span>
                     </button>
                   );
                 })}
@@ -304,7 +305,7 @@ function ColEquipo({ nombre, rival, jugs, cargados, resultado, stats, setStat, t
       <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#dcfce7", borderRadius: 8, padding: "6px 10px" }}>
         <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 800, color: "#166534", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nombre}</span>
         <span style={{ fontSize: 11, fontWeight: 700, color: cargados > resultado ? "#dc2626" : ok ? "#166534" : "#b45309", whiteSpace: "nowrap" }}>
-          ⚽ {cargados} de {resultado}{ok ? " ✓" : ""}
+          <Ic n="pelota" /> {cargados} de {resultado}{ok ? " ✓" : ""}
         </span>
       </div>
       <input placeholder="Buscar jugador..." value={busca} onChange={e => setBusca(e.target.value)}
@@ -343,7 +344,7 @@ function ColEquipo({ nombre, rival, jugs, cargados, resultado, stats, setStat, t
             {sueltos.map((x, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#7c2d12", padding: "2px 0" }}>
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  {x.clase === "gol" ? `⚽ ${x.cantidad || 1}` : TARJETAS.find(t => t.tipo === x.tipo)?.emoji || "▪"} {x.nombre}
+                  {x.clase === "gol" ? <><Ic n="pelota" /> {x.cantidad || 1}</> : <Ic n={x.tipo} />} {x.nombre}
                 </span>
                 {(x.clase === "gol" ? puedeGoles : puedeTarjetas) && (
                   <button onClick={() => onQuitarSuelto(x)} title="Quitar" style={{ background: "none", border: "none", cursor: "pointer", color: "#dc2626", fontSize: 12 }}>✕</button>
@@ -382,7 +383,7 @@ function Contador({ valor, onChange, deshabilitado }) {
   const btn = { width: 24, height: 24, border: "1px solid #d1fae5", borderRadius: 6, background: "#fff", cursor: deshabilitado ? "default" : "pointer", fontSize: 14, fontWeight: 800, color: "#166534", padding: 0, lineHeight: 1 };
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }} title="Goles">
-      <span style={{ fontSize: 12 }}>⚽</span>
+      <span style={{ fontSize: 12 }}><Ic n="pelota" /></span>
       <button style={{ ...btn, opacity: deshabilitado || valor <= 0 ? 0.35 : 1 }} disabled={deshabilitado || valor <= 0} onClick={() => onChange(valor - 1)} aria-label="Restar gol">−</button>
       <input type="number" min="0" max="30" value={valor} disabled={deshabilitado} className="gol-celda"
         onChange={e => onChange(Math.min(30, Math.max(0, parseInt(e.target.value) || 0)))} onFocus={e => e.target.select()}
@@ -397,7 +398,7 @@ function BotonTarjeta({ t, activa, deshabilitado, onClick }) {
     <button onClick={onClick} disabled={deshabilitado} title={`Tarjeta ${t.nombre.toLowerCase()}`} aria-pressed={!!activa}
       style={{ width: 28, height: 26, flexShrink: 0, border: activa ? "2px solid #1a3a2a" : "1px solid #e5e7eb", borderRadius: 6, background: activa ? "#fff" : "#f9fafb",
         cursor: deshabilitado ? "default" : "pointer", fontSize: 14, padding: 0, opacity: activa ? 1 : 0.35, filter: activa ? "none" : "grayscale(0.6)" }}>
-      {t.emoji}
+      <Ic n={t.tipo} />
     </button>
   );
 }
@@ -411,9 +412,9 @@ function FormNuevoJugador({ form, setForm, club, guardando, onCrear }) {
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
         {form.fotoPreview
           ? <img src={form.fotoPreview} alt="foto" style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover", border: "1.5px solid #dcfce7", flexShrink: 0 }} />
-          : <div style={{ width: 44, height: 44, borderRadius: "50%", background: "#f0fdf4", border: "1.5px dashed #86efac", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>👤</div>}
+          : <div style={{ width: 44, height: 44, borderRadius: "50%", background: "#f0fdf4", border: "1.5px dashed #86efac", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}><Ic n="persona" /></div>}
         <label style={{ background: "#f0fdf4", border: "1px solid #dcfce7", borderRadius: 8, padding: "5px 10px", cursor: "pointer", fontSize: 11, fontWeight: 600, color: "#166534" }}>
-          📷 Foto
+          <Ic n="camara" /> Foto
           <input type="file" accept="image/*" style={{ display: "none" }} onChange={e => {
             const file = e.target.files[0];
             if (file) setForm(f => ({ ...f, fotoFile: file, fotoPreview: URL.createObjectURL(file) }));

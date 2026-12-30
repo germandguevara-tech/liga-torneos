@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "../firebase";
 import { Navigate } from "react-router-dom";
 import { cargarPermisos, PermisosContext } from "./permisos";
+import { Ic } from "../Icono";
 
 export default function RutaProtegida({ children }) {
   const [estado, setEstado] = useState("cargando"); // "cargando" | "autenticado" | "noAutenticado" | "sinPermisos"
@@ -35,7 +36,7 @@ export default function RutaProtegida({ children }) {
     return (
       <div style={{ minHeight: "100vh", background: "#1a3a2a", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
         <div style={{ background: "#fff", borderRadius: 16, padding: 24, maxWidth: 360, textAlign: "center" }}>
-          <div style={{ fontSize: 32 }}>🔒</div>
+          <div style={{ fontSize: 32, color: "#1a3a2a" }}><Ic n="candado" /></div>
           <div style={{ fontWeight: 800, fontSize: 16, marginTop: 8, color: "#111827" }}>Sin permisos en el panel</div>
           <div style={{ fontSize: 13, color: "#6b7280", marginTop: 6 }}>
             Tu usuario no tiene permisos en ninguna liga. Pedile al administrador que te los dé.

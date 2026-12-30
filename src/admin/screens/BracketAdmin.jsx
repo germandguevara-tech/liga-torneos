@@ -3,6 +3,7 @@ import { collection, getDocs, addDoc, deleteDoc, doc, updateDoc } from "firebase
 import { db } from "../../firebase";
 import { Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { usePuedeAca } from "../permisos";
+import { Ic } from "../../Icono";
 
 export default function BracketAdmin({ zonaRef, zona, clubes, categorias }) {
   if (zona.tipo === "copa_club")    return <BracketClubCat zonaRef={zonaRef} clubes={clubes} categorias={categorias} />;
@@ -67,7 +68,7 @@ function BracketClubCat({ zonaRef, clubes, categorias }) {
       </div>}
 
       {ramas.length === 0 ? (
-        <EmptyState emoji="🏆" titulo="Sin ramas" descripcion="Creá las ramas del torneo (Copa Oro, Copa Plata...)" />
+        <EmptyState icono="copa" titulo="Sin ramas" descripcion="Creá las ramas del torneo (Copa Oro, Copa Plata...)" />
       ) : (
         <>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -169,7 +170,7 @@ function BracketClub({ zonaRef, clubes }) {
       </div>}
 
       {ramas.length === 0 ? (
-        <EmptyState emoji="🏆" titulo="Sin ramas" descripcion="Creá las ramas del torneo (Copa Oro, Copa Plata...)" />
+        <EmptyState icono="copa" titulo="Sin ramas" descripcion="Creá las ramas del torneo (Copa Oro, Copa Plata...)" />
       ) : (
         <>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -209,7 +210,7 @@ function BracketClub({ zonaRef, clubes }) {
 function BracketCat({ zonaRef, clubes, categorias }) {
   const [catSelId, setCatSelId] = useState(categorias[0]?.docId || "");
 
-  if (categorias.length === 0) return <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá categorías en la competencia primero" />;
+  if (categorias.length === 0) return <EmptyState icono="planilla" titulo="Sin categorías" descripcion="Agregá categorías en la competencia primero" />;
 
   return (
     <>
@@ -307,7 +308,7 @@ function FasesSection({ parentRef, clubes, categorias, useCatResults, onEliminar
       </div>
 
       {fases.length === 0 ? (
-        <EmptyState emoji="🗂" titulo="Sin fases" descripcion="Creá las fases (Cuartos, Semis, Final...)" />
+        <EmptyState icono="capas" titulo="Sin fases" descripcion="Creá las fases (Cuartos, Semis, Final...)" />
       ) : (
         <>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -442,7 +443,7 @@ function CrucesSection({ faseRef, fase, clubes, categorias, useCatResults }) {
       </div>
 
       {cruces.length === 0 ? (
-        <EmptyState emoji="⚔️" titulo="Sin cruces" descripcion="Cargá los cruces de esta fase" />
+        <EmptyState icono="llaves" titulo="Sin cruces" descripcion="Cargá los cruces de esta fase" />
       ) : (
         cruces.map(cruce => (
           useCatResults
@@ -590,7 +591,7 @@ function CruceRow({ cruce, fase, clubes, onGuardar, onEliminar }) {
           }} />}
           <span style={{ fontSize: 12, color: "#374151", flex: 1 }}>{jugado ? "Jugado" : "Pendiente"}</span>
           {puedeArmar && <button onClick={onEliminar}
-            style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 15, padding: "2px 4px" }}>🗑</button>}
+            style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 15, padding: "2px 4px" }}><Ic n="basura" /></button>}
           {puedeResultados && <button onClick={guardar} disabled={guardando}
             style={{ background: guardando ? "#9ca3af" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "5px 12px", cursor: guardando ? "not-allowed" : "pointer", fontSize: 11, fontWeight: 700 }}>
             {guardando ? "..." : "Guardar"}
@@ -713,7 +714,7 @@ function CruceRowClub({ cruce, fase, clubes, categorias, onGuardar, onEliminar }
           return (
             <div key={cat.docId} style={{ background: "#f9fafb", borderRadius: 8, padding: "6px 8px" }}>
               <div style={{ fontSize: 11, color: "#6b7280", fontWeight: 600, marginBottom: 4 }}>
-                {cat.nombre}{esPenCat && jugado && " 🥅"}
+                {cat.nombre}{esPenCat && jugado && <> <Ic n="pelota" /></>}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 <NumInput value={r.golL ?? ""} onChange={v => setGol(cat.docId, "golL", v)} disabled={!jugado} />
@@ -758,7 +759,7 @@ function CruceRowClub({ cruce, fase, clubes, categorias, onGuardar, onEliminar }
           }} />}
           <span style={{ fontSize: 12, color: "#374151", flex: 1 }}>{jugado ? "Jugado" : "Pendiente"}</span>
           {puedeArmar && <button onClick={onEliminar}
-            style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 15, padding: "2px 4px" }}>🗑</button>}
+            style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 15, padding: "2px 4px" }}><Ic n="basura" /></button>}
           {puedeResultados && <button onClick={guardar} disabled={guardando}
             style={{ background: guardando ? "#9ca3af" : "#1a3a2a", color: "#4ade80", border: "none", borderRadius: 8, padding: "5px 12px", cursor: guardando ? "not-allowed" : "pointer", fontSize: 11, fontWeight: 700 }}>
             {guardando ? "..." : "Guardar"}

@@ -4,6 +4,7 @@ import { db } from "../../firebase";
 import { usePuede, useAlcance } from "../permisos";
 import BorrarModal from "../BorrarModal";
 import { HeaderAdmin, Card, Modal, Switch, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import { Ic } from "../../Icono";
 
 const ANIO_ACTUAL = new Date().getFullYear();
 
@@ -111,7 +112,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
         {puede(liga.docId, "usuarios") && <div className="admin-grilla">
           <Card onClick={onIrAUsuarios}>
             <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 20 }}>👥</span>
+              <span style={{ fontSize: 20 }}><Ic n="personas" /></span>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>Usuarios</div>
                 <div style={{ fontSize: 11, color: "#6b7280" }}>Quién puede cargar datos en esta liga</div>
@@ -121,7 +122,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
           </Card>
           <Card onClick={onIrARegistro}>
             <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 20 }}>🕓</span>
+              <span style={{ fontSize: 20 }}><Ic n="historial" /></span>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>Registro de cambios</div>
                 <div style={{ fontSize: 11, color: "#6b7280" }}>Quién cargó o cambió cada cosa, y cuándo</div>
@@ -131,7 +132,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
           </Card>
         </div>}
         {cargando ? <Spinner /> : temporadas.length === 0 && !error ? (
-          <EmptyState emoji="📅" titulo="Sin temporadas" descripcion="Creá la primera temporada" />
+          <EmptyState icono="fixture" titulo="Sin temporadas" descripcion="Creá la primera temporada" />
         ) : (
           <>
             {activas.length > 0 && (
@@ -197,7 +198,7 @@ export default function Liga({ liga, onBack, onSeleccionarTemporada, onIrAUsuari
           {temporadas.length > 0 && (
             <button onClick={() => { setModal(false); onCopiarTemporada(); }}
               style={{ width: "100%", background: "#fff", border: "1px solid #86efac", borderRadius: 12, padding: "11px", cursor: "pointer", fontSize: 13, fontWeight: 700, color: "#166534" }}>
-              📋 Copiar de otra temporada
+              <Ic n="planilla" /> Copiar de otra temporada
               <div style={{ fontSize: 11, fontWeight: 400, color: "#6b7280", marginTop: 2 }}>Competencias, clubes, categorías y, si querés, zonas y jugadores</div>
             </button>
           )}
@@ -248,9 +249,9 @@ function TemporadaCard({ temp, editable, onSeleccionar, onToggle, onEliminar, on
         {editable && <>
         <Switch value={temp.activa} onChange={() => onToggle(temp)} />
         <button onClick={e => { e.stopPropagation(); onEditar(temp); }}
-          style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 4px" }}>✏️</button>
+          style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 4px" }}><Ic n="lapiz" /></button>
         <button onClick={e => { e.stopPropagation(); onEliminar(temp); }}
-          style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 4px" }}>🗑</button>
+          style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 4px" }}><Ic n="basura" /></button>
         </>}
         <span style={{ fontSize: 18, color: "#9ca3af", cursor: "pointer" }} onClick={() => onSeleccionar(temp)}>›</span>
       </div>

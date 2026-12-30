@@ -3,6 +3,7 @@ import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, query, where, w
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import { Ic } from "../../Icono";
 
 // ── Avatar jugador ────────────────────────────────────────────────────────────
 function AvatarJug({ jug, size = 36 }) {
@@ -72,7 +73,7 @@ function ModalJugador({ jugador, ligaId, zonas, allClubes, allCats, onGuardar, o
       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
         <AvatarJug jug={{ ...jugador, fotoUrl: fotoPreview }} size={60} />
         <label style={{ background: "#f0fdf4", border: "1px solid #dcfce7", borderRadius: 10, padding: "7px 14px", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#166534" }}>
-          📷 {fotoPreview ? "Cambiar foto" : "Agregar foto"}
+          <Ic n="camara" /> {fotoPreview ? "Cambiar foto" : "Agregar foto"}
           <input type="file" accept="image/*" onChange={handleFoto} style={{ display: "none" }} />
         </label>
       </div>
@@ -226,7 +227,7 @@ function ModalExcel({ zonas, allClubes, allCats, onImportar, onClose }) {
         <span style={{ color: "#6b7280" }}>Ej: "García, Juan" · 12345678 · 15/05/2010</span>
       </div>
       <label style={{ background: "#1a3a2a", color: "#4ade80", borderRadius: 10, padding: "11px 16px", cursor: "pointer", fontSize: 13, fontWeight: 700, textAlign: "center", display: "block" }}>
-        📊 Seleccionar archivo .xlsx
+        <Ic n="excel" /> Seleccionar archivo .xlsx
         <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFile} style={{ display: "none" }} />
       </label>
       {error && <div style={{ color: "#dc2626", fontSize: 12 }}>{error}</div>}
@@ -239,13 +240,13 @@ function ModalExcel({ zonas, allClubes, allCats, onImportar, onClose }) {
           <div style={{ maxHeight: 240, overflowY: "auto", border: "1px solid #dcfce7", borderRadius: 10 }}>
             {filas.map((f, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", borderTop: i > 0 ? "1px solid #f0fdf4" : "none", background: f.valido ? "#fff" : "#fef2f2" }}>
-                <span style={{ flexShrink: 0 }}>{f.valido ? "✅" : "❌"}</span>
+                <span style={{ flexShrink: 0 }}><Ic n={f.valido ? "listo" : "error"} /></span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#111827" }}>
                     {f.apellido}{f.nombre ? `, ${f.nombre}` : ""}
                   </div>
                   <div style={{ fontSize: 11, color: "#6b7280" }}>
-                    DNI {f.dni || "—"} · {f.clubNomOrig}{!f.clubId ? " ⚠️" : ""} · {f.catNomOrig}{!f.categoriaId ? " ⚠️" : ""}
+                    DNI {f.dni || "—"} · {f.clubNomOrig}{!f.clubId && <> <Ic n="alerta" /></>} · {f.catNomOrig}{!f.categoriaId && <> <Ic n="alerta" /></>}
                   </div>
                 </div>
               </div>
@@ -444,7 +445,7 @@ export default function JugadoresAdmin({ liga, temporada, competencia, onBack })
                 <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8 }}>
                   <InputAdmin placeholder="Buscar nombre o DNI..." value={busqueda} onChange={e => setBusqueda(e.target.value)} />
                   <button onClick={() => setModalExcel(true)} style={{ background: "#fff", border: "1px solid #dcfce7", borderRadius: 10, padding: "0 14px", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#166534", whiteSpace: "nowrap" }}>
-                    📊 Excel
+                    <Ic n="excel" /> Excel
                   </button>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -472,13 +473,13 @@ export default function JugadoresAdmin({ liga, temporada, competencia, onBack })
                     <button
                       onClick={() => setConfirmBorrarSel(true)}
                       style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "5px 12px", cursor: "pointer", fontSize: 12, fontWeight: 700, color: "#dc2626", whiteSpace: "nowrap" }}>
-                      🗑 Borrar seleccionados ({seleccionados.size})
+                      <Ic n="basura" /> Borrar seleccionados ({seleccionados.size})
                     </button>
                   )}
                 </div>
 
                 {jugFiltrados.length === 0 ? (
-                  <EmptyState emoji="👤" titulo="Sin jugadores" descripcion="Agregá jugadores manualmente o importá desde Excel" />
+                  <EmptyState icono="persona" titulo="Sin jugadores" descripcion="Agregá jugadores manualmente o importá desde Excel" />
                 ) : (
                   <Card>
                     {jugFiltrados.map((j, i) => {
@@ -513,7 +514,7 @@ export default function JugadoresAdmin({ liga, temporada, competencia, onBack })
 
             {tab === "duplicados" && (
               duplicados.length === 0 ? (
-                <EmptyState emoji="✅" titulo="Sin duplicados" descripcion="No hay jugadores con el mismo DNI en múltiples categorías" />
+                <EmptyState icono="listo" titulo="Sin duplicados" descripcion="No hay jugadores con el mismo DNI en múltiples categorías" />
               ) : (
                 duplicados.map(({ dni, jugadores: grupo }) => (
                   <Card key={dni}>

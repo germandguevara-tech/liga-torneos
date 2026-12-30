@@ -18,13 +18,14 @@ import { ElegirZonasLiga } from "./ZonasLiga";
 import { useAncho, ElegirTabla, TablaPosicionesTablas, ListaDescuentos, DetalleClubModal, descuentosWO } from "./TablasZona";
 import FlyerTablasModal from "./FlyerTablasModal";
 import { TabGoleadoresZona } from "./GoleadoresZona";
+import { Ic } from "../../Icono";
 
 // Pestañas del sitio que se pueden ocultar, y en qué tipos de zona existen
 const PESTANAS_OPCIONALES = [
-  { id: "Fair Play",   icono: "🟨", tipos: ["liga"] },
-  { id: "Goleadores",  icono: "⚽", tipos: ["liga", "copa", "copa_club", "elim_club"] },
-  { id: "Vallas",      icono: "🧤", tipos: ["liga"] },
-  { id: "Sancionados", icono: "🚫", tipos: ["liga", "copa", "elim", "copa_club"] },
+  { id: "Fair Play",   icono: "manos", tipos: ["liga"] },
+  { id: "Goleadores",  icono: "pelota", tipos: ["liga", "copa", "copa_club", "elim_club"] },
+  { id: "Vallas",      icono: "valla", tipos: ["liga"] },
+  { id: "Sancionados", icono: "tarjeta", tipos: ["liga", "copa", "elim", "copa_club"] },
 ];
 
 export default function ZonaAdmin(props) {
@@ -359,7 +360,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
             {categoriasZona.length > 0 && clubesZona.length > 0 && (
               <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: -4 }}>
                 <button onClick={() => setFlyerTablas(true)} title="Armar una imagen de las posiciones o del Fair Play"
-                  style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, color: "#374151", fontWeight: 600 }}>🖼️ Flyer</button>
+                  style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, color: "#374151", fontWeight: 600 }}><Ic n="imagen" /> Flyer</button>
               </div>
             )}
             {flyerTablas && (
@@ -527,7 +528,7 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
             <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
               {publicado && (
                 <div style={{ background: "#fef3c7", border: "1px solid #fcd34d", borderRadius: 8, padding: "7px 12px", fontSize: 12, color: "#92400e", fontWeight: 600 }}>
-                  🔒 Fixture publicado: el tipo de zona no se puede cambiar
+                  <Ic n="candado" /> Fixture publicado: el tipo de zona no se puede cambiar
                 </div>
               )}
               <div>
@@ -598,7 +599,7 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
                   <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <Switch value={visible} onChange={v => setConfig(c => ({ ...c,
                       pestanasOcultas: v ? c.pestanasOcultas.filter(x => x !== p.id) : [...c.pestanasOcultas, p.id] }))} />
-                    <span style={{ flex: 1, fontSize: 13, color: visible ? "#111827" : "#9ca3af" }}>{p.icono} {p.id}</span>
+                    <span style={{ flex: 1, fontSize: 13, color: visible ? "#111827" : "#9ca3af" }}><Ic n={p.icono} /> {p.id}</span>
                     {!visible && <span style={{ fontSize: 11, color: "#9ca3af" }}>Oculta</span>}
                   </div>
                 );
@@ -611,7 +612,7 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
             <div style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
               <Switch value={config.usaTarjetaAzul} onChange={v => setConfig(c => ({ ...c, usaTarjetaAzul: v }))} />
               <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 13, color: config.usaTarjetaAzul ? "#111827" : "#9ca3af" }}>🟦 Se usa tarjeta azul</div>
+                <div style={{ fontSize: 13, color: config.usaTarjetaAzul ? "#111827" : "#9ca3af" }}><Ic n="azul" /> Se usa tarjeta azul</div>
                 <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2, lineHeight: 1.4 }}>
                   Expulsa al jugador de ese partido, sin fecha de suspensión. En el Fair Play vale 2 puntos (amarilla 1, roja 3).
                 </div>
@@ -625,7 +626,7 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <Switch value={config.usaAcumAmarillas} onChange={v => setConfig(c => ({ ...c, usaAcumAmarillas: v }))} />
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 13, color: config.usaAcumAmarillas ? "#111827" : "#9ca3af" }}>🟨 Las amarillas acumuladas suspenden</div>
+                  <div style={{ fontSize: 13, color: config.usaAcumAmarillas ? "#111827" : "#9ca3af" }}><Ic n="amarilla" /> Las amarillas acumuladas suspenden</div>
                   <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2, lineHeight: 1.4 }}>
                     Cuando un jugador llega al número de amarillas en su categoría, aparece en Sanciones como pendiente de sanción. Después de sancionarlo, la cuenta vuelve a empezar.
                   </div>
@@ -892,7 +893,7 @@ function ListaClubes({ clubes, participantesIds, setParticipantesIds, bloqueado 
   const todos = clubes.map(c => c.docId);
   const marcado = id => !participantesIds.length || participantesIds.includes(id);
   const n = participantesIds.length || clubes.length;
-  if (clubes.length === 0) return <EmptyState emoji="🏟" titulo="Sin clubes" descripcion="Agregá clubes en la competencia primero" />;
+  if (clubes.length === 0) return <EmptyState icono="escudo" titulo="Sin clubes" descripcion="Agregá clubes en la competencia primero" />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <EncabezadoLista titulo="Clubes" marcados={n} total={clubes.length} bloqueado={bloqueado}
@@ -923,7 +924,7 @@ function ListaCategorias({ categorias, catParticipantes, setCatParticipantes, ca
   const todas = categorias.map(c => c.docId);
   const marcada = id => !catParticipantes.length || catParticipantes.includes(id);
   const n = catParticipantes.length || categorias.length;
-  if (categorias.length === 0) return <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá categorías en la competencia primero" />;
+  if (categorias.length === 0) return <EmptyState icono="planilla" titulo="Sin categorías" descripcion="Agregá categorías en la competencia primero" />;
   function tocar(id) {
     const r = alternar(catParticipantes, todas, id);
     setAviso(r === null);
@@ -1011,7 +1012,7 @@ function TabParticipantes({ clubes, categorias, cargando, participantesIds, setP
     return (
       <>
         <div style={{ background: "#fef3c7", border: "1.5px solid #fcd34d", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
-          🔒 Fixture publicado: revisando si hay resultados...
+          <Ic n="candado" /> Fixture publicado: revisando si hay resultados...
         </div>
         <Spinner />
       </>
@@ -1027,12 +1028,12 @@ function TabParticipantes({ clubes, categorias, cargando, participantesIds, setP
     <>
       {conResultados && (
         <div style={{ background: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#991b1b", fontWeight: 600 }}>
-          🔒 Ya hay resultados cargados: los clubes y las categorías no se pueden cambiar. Sí podés mostrar u ocultar las tablas.
+          <Ic n="candado" /> Ya hay resultados cargados: los clubes y las categorías no se pueden cambiar. Sí podés mostrar u ocultar las tablas.
         </div>
       )}
       {sinResultados && (
         <div style={{ background: "#fff7ed", border: "1.5px solid #fed7aa", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
-          ⚠️ El fixture está publicado pero sin resultados. Si cambiás los clubes, al guardar se borra el fixture y lo tenés que volver a armar.
+          <Ic n="alerta" /> El fixture está publicado pero sin resultados. Si cambiás los clubes, al guardar se borra el fixture y lo tenés que volver a armar.
         </div>
       )}
       <div className="admin-columnas">
@@ -1082,7 +1083,7 @@ function TabParticipantesCopaClub({ clubes, categorias, cargando, grupos, setGru
     <>
       {publicado && (
         <div style={{ background: "#fef3c7", border: "1.5px solid #fcd34d", borderRadius: 12, padding: "11px 16px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
-          🔒 Fixture publicado: los grupos y los clubes no se pueden cambiar. Sí podés mostrar u ocultar las tablas de las categorías.
+          <Ic n="candado" /> Fixture publicado: los grupos y los clubes no se pueden cambiar. Sí podés mostrar u ocultar las tablas de las categorías.
         </div>
       )}
       <div className="admin-columnas">
@@ -1097,7 +1098,7 @@ function TabParticipantesCopaClub({ clubes, categorias, cargando, grupos, setGru
             )}
           </div>
           {grupos.length === 0 && (
-            <EmptyState emoji="🏆" titulo="Sin grupos" descripcion="Agregá grupos para organizar los clubes de la copa" />
+            <EmptyState icono="copa" titulo="Sin grupos" descripcion="Agregá grupos para organizar los clubes de la copa" />
           )}
           {grupos.map(grupo => {
             const enOtros = grupos.filter(g => g.id !== grupo.id).flatMap(g => g.clubes || []);
@@ -1156,7 +1157,7 @@ function GrupoCard({ grupo, clubes, bloqueado, onRenombrar, onAlternarClub, onEl
                 {abierto ? "Listo" : "Elegir clubes"}
               </button>
               <button onClick={() => setEditNombre(true)} title="Cambiar nombre"
-                style={{ background: "none", border: "none", cursor: "pointer", fontSize: 13 }}>✏️</button>
+                style={{ background: "none", border: "none", cursor: "pointer", fontSize: 13 }}><Ic n="lapiz" /></button>
               <button onClick={onEliminar} title="Quitar grupo"
                 style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: 16 }}>✕</button>
             </>
@@ -1295,8 +1296,8 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, tablaCon
     setPendingDelSancion(null);
   }
 
-  if (grupos.length === 0) return <EmptyState emoji="📋" titulo="Sin grupos" descripcion="Definí los grupos en la pestaña Participantes" />;
-  if (opciones.length === 0) return <EmptyState emoji="📋" titulo="Sin categorías" descripcion="Agregá categorías en la competencia" />;
+  if (grupos.length === 0) return <EmptyState icono="planilla" titulo="Sin grupos" descripcion="Definí los grupos en la pestaña Participantes" />;
+  if (opciones.length === 0) return <EmptyState icono="planilla" titulo="Sin categorías" descripcion="Agregá categorías en la competencia" />;
 
   return (
     <>
@@ -1517,7 +1518,7 @@ function TabTablasLiga({ zonaRef, zona, clubes, categorias, tablaConf, setTablaC
     setPendingDelSancion(null);
   }
 
-  if (opciones.length === 0) return <EmptyState emoji="📋" titulo="Sin datos" descripcion="Agregá categorías o activá la tabla acumulada" />;
+  if (opciones.length === 0) return <EmptyState icono="planilla" titulo="Sin datos" descripcion="Agregá categorías o activá la tabla acumulada" />;
 
   return (
     <>
@@ -1622,7 +1623,7 @@ function BtnFlecha({ onClick, label, disabled }) {
 
 function BtnDel({ onClick }) {
   return (
-    <button onClick={onClick} style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}>🗑</button>
+    <button onClick={onClick} style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}><Ic n="basura" /></button>
   );
 }
 

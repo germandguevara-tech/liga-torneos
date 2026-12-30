@@ -8,6 +8,7 @@ import { puestos, golesDeOtrosTorneos, calcularGoleadores } from "./utils/golead
 import { calcularFairPlay, puntosFairPlay } from "./utils/fairPlay";
 import { resultadoCruce, puntosPierna, nombreCruce, textoOrigen, textoDia, clubDeOrigen } from "./admin/playoff";
 import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores, criteriosDeZona } from "./utils/tablaPosiciones";
+import Icono from "./Icono";
 import { imagenTabla, imagenFecha, compartirCanvas, nombreArchivo } from "./compartir";
 
 
@@ -1775,6 +1776,9 @@ function TabTablasCopaClub({ zonaRef, zona, grupos, clubes, categorias, ancho, t
 }
 
 // ── Vista zona ────────────────────────────────────────────────────────────────
+// Ícono de cada pestaña (y nombre corto, para que en el celular entren todas)
+const ICONO_TAB = { Posiciones: "tabla", Tablas: "tabla", Fixture: "fixture", "Fair Play": "manos", Goleadores: "pelota", Vallas: "valla", Sancionados: "tarjeta", Llaves: "llaves", "Play Off": "llaves" };
+const CORTO_TAB = { Sancionados: "Sanciones" };
 const TABS_LIGA      = ["Posiciones", "Fixture", "Fair Play", "Goleadores", "Vallas", "Sancionados"];
 const TABS_COPA      = ["Llaves", "Posiciones", "Fixture", "Goleadores", "Sancionados"];
 const TABS_COPA_CLUB = ["Fixture", "Tablas", "Play Off", "Goleadores", "Sancionados"];
@@ -1997,15 +2001,16 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
               </select>
             </div>
           ))}
-          <div className="tabs-scroll" style={{ display: "flex", gap: 0, overflowX: "auto", msOverflowStyle: "none", scrollbarWidth: "none" }}>
+          {/* En la compu, el ícono al lado del nombre; en el celular, el nombre abajo y entran todas */}
+          <div style={{ display: "flex", margin: ancho ? 0 : "0 -12px" }}>
             {tabsVisibles.map(t => (
-              <button key={t} onClick={() => setTab(t)} style={{
-                padding: "7px 11px", borderRadius: "8px 8px 0 0", border: "none", fontSize: 11,
-                cursor: "pointer", whiteSpace: "nowrap", fontWeight: tab === t ? 700 : 500,
-                background: "transparent",
-                color: tab === t ? cfg.acento : "rgba(255,255,255,0.55)",
+              <button key={t} onClick={() => setTab(t)} aria-label={t} aria-current={tab === t ? "page" : undefined} style={{
+                display: "flex", alignItems: "center", justifyContent: "center", border: "none", cursor: "pointer", whiteSpace: "nowrap",
+                ...(ancho ? { gap: 6, padding: "8px 11px", fontSize: 12 } : { flex: 1, minWidth: 0, flexDirection: "column", gap: 3, padding: "4px 0 7px", fontSize: 10.5 }),
+                fontWeight: tab === t ? 700 : 500, background: "transparent",
+                color: tab === t ? cfg.acento : "rgba(255,255,255,0.7)",
                 borderBottom: tab === t ? `2px solid ${cfg.acento}` : "2px solid transparent",
-              }}>{t}</button>
+              }}><Icono nombre={ICONO_TAB[t]} tam={ancho ? 18 : 21} />{(!ancho && CORTO_TAB[t]) || t}</button>
             ))}
           </div>
         </div>

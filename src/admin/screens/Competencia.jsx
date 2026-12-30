@@ -5,6 +5,7 @@ import { db, storage } from "../../firebase";
 import { usePuede } from "../permisos";
 import BorrarModal from "../BorrarModal";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import MenuPanel from "../MenuPanel";
 
 const TIPO_LABEL = {
   liga:       "Liga",
@@ -283,17 +284,10 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
         onBack={onBack}
       />
 
-      {/* Tab bar */}
-      <div style={{ background: "#fff", borderBottom: "1px solid #dcfce7", overflowX: "auto" }}>
-        <div className="admin-ancho" style={{ display: "flex", padding: "0 8px" }}>
-          {[["zonas", "Zonas"], ["clubes", "Clubes"], ["categorias", "Categorías"], ...(puedeJugadores ? [["jugadores", "Jugadores"]] : [])].map(([id, label]) => (
-            <button key={id} onClick={() => setTab(id)}
-              style={{ padding: "10px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 13, fontWeight: tab === id ? 700 : 500, color: tab === id ? "#1a3a2a" : "#6b7280", borderBottom: tab === id ? "2px solid #4ade80" : "2px solid transparent", whiteSpace: "nowrap" }}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <MenuPanel activo={tab} onElegir={setTab} tabs={[
+        { id: "zonas", label: "Zonas", icono: "capas" }, { id: "clubes", label: "Clubes", icono: "escudo" }, { id: "categorias", label: "Categorías", icono: "lista" },
+        ...(puedeJugadores ? [{ id: "jugadores", label: "Jugadores", icono: "personas" }] : []),
+      ]}>
 
       <div className="admin-ancho" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
 
@@ -552,6 +546,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
           <BtnPrimary onClick={editarCategoria} fullWidth>Guardar</BtnPrimary>
         </Modal>
       )}
+      </MenuPanel>
     </div>
   );
 }

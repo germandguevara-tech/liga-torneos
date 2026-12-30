@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { collection, doc, getDocs, writeBatch, query, where, limit } from "firebase/firestore";
 import { db } from "../../firebase";
 import { Card, Spinner, EmptyState } from "../AdminUI";
@@ -673,9 +673,18 @@ function BotonGoles({ p, esCambiado, onGoles }) {
 // En la compu: cruces en filas, categorías en columnas
 function TablaCruces({ cruces, cats, ...props }) {
   const { clubes, esCambiado } = props;
+  // Si no entra al lado del menú, se desliza la planilla y no toda la pantalla
+  const necesita = 240 + cats.length * 104;
+  const cajaRef = useRef(null);
+  const [lugar, setLugar] = useState(Infinity);
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) => setLugar(e.contentRect.width));
+    o.observe(cajaRef.current);
+    return () => o.disconnect();
+  }, []);
   return (
-    <div style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, overflowX: cats.length > 9 ? "auto" : "visible" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", minWidth: 240 + cats.length * 104 }}>
+    <div ref={cajaRef} style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 12, overflowX: lugar < necesita ? "auto" : "visible" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", minWidth: necesita }}>
         <thead>
           <tr>
             <th style={{ width: 240, textAlign: "left", padding: "9px 12px", fontSize: 11, color: "#6b7280", borderBottom: "1px solid #d1fae5" }}>Cruce</th>

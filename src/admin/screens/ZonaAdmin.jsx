@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { collection, getDocs, getDoc, addDoc, deleteDoc, doc, updateDoc, setDoc, query, where, limit } from "firebase/firestore";
 import { db } from "../../firebase";
 import { HeaderAdmin, Card, Modal, ConfirmModal, Switch, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import MenuPanel from "../MenuPanel";
 import FixtureAdmin    from "./FixtureAdmin";
 import { usePuede, usePuedeAca, usePermisos, LigaActualContext, CompetenciaActualContext } from "../permisos";
 import FixtureCopaClub from "./FixtureCopaClub";
@@ -254,14 +255,14 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   const p = id => puede(liga.docId, id);
   const cargaPartidos = p("armado") || p("resultados") || p("goleadores") || p("tarjetas");
   const TABS = [
-    ...(p("armado") ? [{ id: "config", label: "Reglas" }] : []),
-    ...(config.tipoParticipantes === "clubes" && p("armado") ? [{ id: "participantes", label: "Participantes" }] : []),
-    ...(tieneFixture && cargaPartidos ? [{ id: "fixture",  label: "Fixture"  }] : []),
-    ...(tieneTablas  ? [{ id: "tablas",   label: "Tablas"   }] : []),
-    ...(tieneGoleadores ? [{ id: "goleadores", label: "Goleadores" }] : []),
-    ...(tieneBracket && (p("armado") || p("resultados")) ? [{ id: "bracket",  label: "Llaves"  }] : []),
-    ...(tienePlayoff && (p("armado") || p("resultados")) ? [{ id: "playoff",  label: "Play Off" }] : []),
-    ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones" }] : []),
+    ...(p("armado") ? [{ id: "config", label: "Reglas", icono: "reglas" }] : []),
+    ...(config.tipoParticipantes === "clubes" && p("armado") ? [{ id: "participantes", label: "Participantes", corto: "Clubes", icono: "personas" }] : []),
+    ...(tieneFixture && cargaPartidos ? [{ id: "fixture", label: "Fixture", icono: "fixture" }] : []),
+    ...(tieneTablas  ? [{ id: "tablas", label: "Tablas", icono: "tabla" }] : []),
+    ...(tieneGoleadores ? [{ id: "goleadores", label: "Goleadores", corto: "Goles", icono: "pelota" }] : []),
+    ...(tieneBracket && (p("armado") || p("resultados")) ? [{ id: "bracket", label: "Llaves", icono: "llaves" }] : []),
+    ...(tienePlayoff && (p("armado") || p("resultados")) ? [{ id: "playoff", label: "Play Off", icono: "llaves" }] : []),
+    ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones", icono: "tarjeta" }] : []),
   ];
   const tabVisible = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
   const anchoCompleto = tabVisible === "config" || tabVisible === "participantes" || tabVisible === "tablas" || tabVisible === "goleadores" || tabVisible === "sanciones" || tabVisible === "playoff" || (tabVisible === "fixture" && zonaPublicada);
@@ -275,17 +276,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
         onBack={volver}
       />
 
-      {/* Tab bar */}
-      <div style={{ background: "#fff", borderBottom: "1px solid #dcfce7", overflowX: "auto" }}>
-        <div className="admin-ancho" style={{ display: "flex", padding: "0 8px" }}>
-          {TABS.map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              style={{ padding: "10px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 13, fontWeight: tabVisible === t.id ? 700 : 500, color: tabVisible === t.id ? "#1a3a2a" : "#6b7280", borderBottom: tabVisible === t.id ? "2px solid #4ade80" : "2px solid transparent", whiteSpace: "nowrap" }}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <MenuPanel tabs={TABS} activo={tabVisible} onElegir={setTab}>
 
       {/* En Reglas y Participantes se usa todo el ancho en la compu; el resto de las pestañas, por ahora, angostas */}
       <div className={anchoCompleto ? (tabVisible === "tablas" || tabVisible === "goleadores" || tabVisible === "sanciones" || tabVisible === "playoff" ? "admin-ancho medio" : "admin-ancho") : undefined}
@@ -414,6 +405,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
         )}
         </>}
       </div>
+      </MenuPanel>
 
     </div>
     </ReglasZonaContext.Provider>

@@ -6,6 +6,7 @@ import { usePuede } from "../permisos";
 import BorrarModal from "../BorrarModal";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import MenuPanel from "../MenuPanel";
+import Icono from "../../Icono";
 
 const TIPO_LABEL = {
   liga:       "Liga",
@@ -307,7 +308,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
               </div>
             )}
             {cargandoZ ? <Spinner /> : zonas.length === 0 && !errorZ ? (
-              <EmptyState emoji="🗂" titulo="Sin zonas" descripcion="Creá la primera zona de esta competencia" />
+              <EmptyState emoji={<span style={{ display: "inline-block", color: "#1a3a2a" }}><Icono nombre="capas" tam={36} /></span>} titulo="Sin zonas" descripcion="Creá la primera zona de esta competencia" />
             ) : (
               <>
                 <SeccionLabel>Zonas</SeccionLabel>
@@ -573,7 +574,7 @@ function ZonaCard({ zona, editable, onSeleccionar, onEliminar, onEditar, onSubir
     >
       <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 10 }}>
         {editable && <Flechas onSubir={onSubir} onBajar={onBajar} />}
-        <div style={{ width: 42, height: 42, borderRadius: 12, background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>🗂</div>
+        <div style={{ width: 42, height: 42, borderRadius: 12, background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", color: "#1a3a2a", flexShrink: 0 }}><Icono nombre={/^(copa|elim)/.test(zona.tipo || "") ? "llaves" : "tabla"} tam={24} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{zona.nombre}</div>
           {(tipoLabel || participantesLabel) && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{[tipoLabel, participantesLabel].filter(Boolean).join(" · ")}</div>}
@@ -585,10 +586,10 @@ function ZonaCard({ zona, editable, onSeleccionar, onEliminar, onEditar, onSubir
           </div>
         </div>
         {editable && <>
-        <button onClick={e => { e.stopPropagation(); onEditar(zona); }}
-          style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 15, padding: "4px 6px", flexShrink: 0 }}>✏️</button>
-        <button onClick={e => { e.stopPropagation(); onEliminar(zona); }}
-          style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 16, padding: "4px 6px", flexShrink: 0 }}>🗑</button>
+        <button onClick={e => { e.stopPropagation(); onEditar(zona); }} title="Cambiar nombre" aria-label="Cambiar nombre"
+          style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", padding: 6, flexShrink: 0 }}><Icono nombre="lapiz" tam={18} /></button>
+        <button onClick={e => { e.stopPropagation(); onEliminar(zona); }} title="Borrar zona" aria-label="Borrar zona"
+          style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", padding: 6, flexShrink: 0 }}><Icono nombre="basura" tam={18} /></button>
         </>}
         <span style={{ fontSize: 18, color: "#9ca3af" }}>›</span>
       </div>

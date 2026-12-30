@@ -16,6 +16,7 @@ import {
   CLASES, CARGOS, claseDe, cargoDe, esDeTodoElClub,
 } from "../sanciones";
 import { leerNotas, guardarNota, borrarNota } from "../notasSanciones";
+import { leerDirectivos, norm as normDir } from "../directivos";
 import LibroSanciones from "./LibroSanciones";
 import { Ic } from "../../Icono";
 
@@ -414,6 +415,8 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
   const [nombreD,   setNombreD]   = useState(claseDe(editar) === "directivo" ? editar.jugadorNombre : "");
   const [cargo,     setCargo]     = useState(editar?.cargo || CARGOS[0]);
   const [dniD,      setDniD]      = useState(nota?.dni || "");
+  const [directivos, setDirectivos] = useState(null);     // lista del torneo (null: sin leer o sin permiso)
+  const [aMano,     setAMano]     = useState(claseDe(editar) === "directivo");
   const [clubSel,   setClubSel]   = useState(editar?.clubId || "");
   const [enCat,     setEnCat]     = useState(editar?.enCategoriaId || "");
   const [modo,      setModo]      = useState(editar?.modo || "fechas");
@@ -443,6 +446,26 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
       .catch(e => { setJugadores([]); setError("No se pudieron leer los jugadores: " + e.message); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (clase !== "directivo" || editar || directivos) return;
+    leerDirectivos(ligaId, zonaRef.parent.parent.id).then(setDirectivos).catch(() => setDirectivos([]));
+  }, [clase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Directivos del club elegido: se elige uno y se completan nombre, cargo y DNI
+  const delClubSel = (directivos || []).filter(d => d.clubId === clubSel);
+  const eligeDeLista = clase === "directivo" && !aMano && delClubSel.length > 0;
+  const elegido = delClubSel.find(d => normDir(d.nombre) === normDir(nombreD) && d.cargo === cargo);
+  function elegirDirectivo(id) {
+    const d = delClubSel.find(x => x.docId === id);
+    if (id === "otro") setAMano(true);
+    setNombreD(d?.nombre || ""); setCargo(d?.cargo || CARGOS[0]); setDniD(d?.dni || "");
+  }
+  function elegirClub(id) {
+    // Lo elegido de la lista es de ese club; lo escrito a mano se conserva
+    if (eligeDeLista) { setNombreD(""); setDniD(""); }
+    setClubSel(id);
+  }
+
   const encontrados = useMemo(() => {
     const t = normal(buscar.trim());
     if (!jugadores || t.length < 2) return [];
@@ -451,7 +474,7 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
 
   const fs = Math.max(0, parseInt(fechaSan) || 0), cn = Math.max(1, parseInt(cant) || 1);
   const quien = { clase, clubId: delClub ? clubSel : jugador?.clubId, categoriaId: delClub ? "" : catId };
-  const listo = (delClub ? !!clubSel && (clase !== "directivo" || !!nombreD.trim()) : !!jugador) && (modo !== "dia" || !!hastaDia);
+  const listo = (delClub ? !!clubSel && (clase !== "directivo" || (eligeDeLista ? !!elegido : !!nombreD.trim())) : !!jugador) && (modo !== "dia" || !!hastaDia);
   const est = quien.clubId ? calcularSuspension(partidos, { ...quien, fechaSancion: fs, cantidadFechas: cn, ...(modo === "fechas" ? {} : { modo, hastaDia }) }) : null;
   const diaVuelve = est && !est.modo ? diaDe(partidos, quien, est.vuelve) : "";
   const club = id => clubes.find(c => c.docId === id)?.nombre || "";
@@ -509,21 +532,31 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
       )}
       {delClub ? (
         <>
-          {clase === "directivo" && (
-            <>
-              <Campo label="Apellido y nombre"><InputAdmin autoFocus={!editar} placeholder="Ej: Pérez, Juan" value={nombreD} onChange={e => setNombreD(e.target.value)} /></Campo>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <Campo label="Cargo"><SelectAdmin value={cargo} onChange={e => setCargo(e.target.value)}>{CARGOS.map(x => <option key={x}>{x}</option>)}</SelectAdmin></Campo>
-                <Campo label="DNI (opcional)"><InputAdmin inputMode="numeric" value={dniD} disabled={!notas} onChange={e => setDniD(e.target.value)} /></Campo>
-              </div>
-            </>
-          )}
           <Campo label="Club">
-            <SelectAdmin aria-label="Club sancionado" value={clubSel} onChange={e => setClubSel(e.target.value)}>
+            <SelectAdmin aria-label="Club sancionado" value={clubSel} onChange={e => elegirClub(e.target.value)}>
               <option value="">Elegí el club...</option>
               {[...clubes].sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "")).map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
             </SelectAdmin>
           </Campo>
+          {eligeDeLista ? (
+            <Campo label="Directivo">
+              <SelectAdmin aria-label="Directivo sancionado" value={elegido?.docId || ""} onChange={e => elegirDirectivo(e.target.value)}>
+                <option value="">Elegí el directivo...</option>
+                {delClubSel.map(d => <option key={d.docId} value={d.docId}>{d.nombre} · {d.cargo}{d.dni ? ` · ${d.dni}` : ""}</option>)}
+                <option value="otro">No está en la lista: escribirlo</option>
+              </SelectAdmin>
+            </Campo>
+          ) : clase === "directivo" && clubSel && (
+            <>
+              <Campo label="Apellido y nombre"><InputAdmin placeholder="Ej: Pérez, Juan" value={nombreD} onChange={e => { setNombreD(e.target.value); setAMano(true); }} /></Campo>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <Campo label="Cargo"><SelectAdmin value={cargo} onChange={e => setCargo(e.target.value)}>{CARGOS.map(x => <option key={x}>{x}</option>)}</SelectAdmin></Campo>
+                <Campo label="DNI (opcional)"><InputAdmin inputMode="numeric" value={dniD} disabled={!notas} onChange={e => setDniD(e.target.value)} /></Campo>
+              </div>
+              {!editar && delClubSel.length > 0 && <button onClick={() => { setAMano(false); setNombreD(""); setDniD(""); }} style={{ ...btnChico, alignSelf: "flex-start" }}>Elegir de la lista</button>}
+              {!editar && directivos && delClubSel.length === 0 && <div style={{ fontSize: 11, color: "#6b7280" }}>Este club no tiene directivos cargados. Se cargan en el torneo, en Directivos.</div>}
+            </>
+          )}
         </>
       ) : jugador ? (
         <div style={{ background: "#f0fdf4", borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 10 }}>

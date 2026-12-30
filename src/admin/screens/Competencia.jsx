@@ -6,6 +6,7 @@ import { usePuede } from "../permisos";
 import BorrarModal from "../BorrarModal";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import MenuPanel from "../MenuPanel";
+import DirectivosTorneo from "./DirectivosTorneo";
 import Icono, { Ic } from "../../Icono";
 
 const TIPO_LABEL = {
@@ -140,7 +141,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
   useEffect(() => { cargarZonas(); }, []);
 
   useEffect(() => {
-    if (tab === "clubes"    && clubes.length === 0    && !cargandoC)   cargarClubes();
+    if (["clubes", "directivos"].includes(tab) && clubes.length === 0    && !cargandoC)   cargarClubes();
     if (tab === "categorias" && categorias.length === 0 && !cargandoCat) cargarCategorias();
     if (tab === "jugadores"  && jugadores === null) cargarJugadores();
   }, [tab]);
@@ -287,7 +288,7 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
 
       <MenuPanel activo={tab} onElegir={setTab} tabs={[
         { id: "zonas", label: "Zonas", icono: "capas" }, { id: "clubes", label: "Clubes", icono: "escudo" }, { id: "categorias", label: "Categorías", icono: "lista" },
-        ...(puedeJugadores ? [{ id: "jugadores", label: "Jugadores", icono: "personas" }] : []),
+        ...(puedeJugadores ? [{ id: "jugadores", label: "Jugadores", icono: "personas" }, { id: "directivos", label: "Directivos", icono: "directivo" }] : []),
       ]}>
 
       <div className="admin-ancho" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -372,6 +373,11 @@ export default function Competencia({ liga, temporada, competencia, onBack, onSe
             ) : <ResumenJugadores jugadores={jugadores} clubes={clubes} categorias={categorias} />}
           </>
         )}
+
+        {/* ── DIRECTIVOS ── */}
+        {tab === "directivos" && (cargandoC ? <Spinner /> : errorC
+          ? <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>{errorC}</div>
+          : <DirectivosTorneo ligaId={liga.docId} competenciaId={competencia.docId} clubes={clubes} />)}
 
         {/* ── CATEGORÍAS ── */}
         {tab === "categorias" && (

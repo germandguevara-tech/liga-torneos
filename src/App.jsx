@@ -5,6 +5,7 @@ import { leerPartidosCategoria } from "./partidosResumen";
 import { aplicarCabecera } from "./ligaActual";
 import { partidosDeZona, calcularSuspension, nombreFecha } from "./admin/sanciones";
 import { puestos, golesDeOtrosTorneos, calcularGoleadores } from "./utils/goleadores";
+import { calcularFairPlay, puntosFairPlay } from "./utils/fairPlay";
 import { resultadoCruce, puntosPierna, nombreCruce, textoOrigen, textoDia, clubDeOrigen } from "./admin/playoff";
 import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores, criteriosDeZona } from "./utils/tablaPosiciones";
 import { imagenTabla, imagenFecha, compartirCanvas, nombreArchivo } from "./compartir";
@@ -912,8 +913,6 @@ function TabFixture({ partidos, clubes, onVerPartido, ancho }) {
   return <FechasFixture partidos={partidos} clubes={clubes} onVerPartido={onVerPartido} ancho={ancho} />;
 }
 
-const puntosFairPlay = c => c.amarillas + c.azules * 2 + c.rojas * 3;
-
 // Celda de club (escudo + nombre) para las tablas simples
 function CeldaClub({ club, ancho }) {
   return (
@@ -925,21 +924,7 @@ function CeldaClub({ club, ancho }) {
 }
 
 function TabFairPlay({ partidos, clubes, ancho }) {
-  const tabla = useMemo(() => {
-    const mapa = {};
-    clubes.forEach(c => { mapa[c.docId] = { ...c, amarillas: 0, azules: 0, rojas: 0 }; });
-    partidos.filter(p => p.jugado && Array.isArray(p.tarjetas)).forEach(p => {
-      p.tarjetas.forEach(t => {
-        const clubId = t.equipo === "local" ? p.localId : p.visitanteId;
-        if (mapa[clubId]) {
-          if (t.tipo === "amarilla") mapa[clubId].amarillas++;
-          else if (t.tipo === "azul") mapa[clubId].azules++;
-          else if (t.tipo === "roja") mapa[clubId].rojas++;
-        }
-      });
-    });
-    return Object.values(mapa).sort((a, b) => puntosFairPlay(a) - puntosFairPlay(b) || a.nombre.localeCompare(b.nombre));
-  }, [partidos, clubes]);
+  const tabla = useMemo(() => calcularFairPlay({ partidos, clubes }), [partidos, clubes]);
 
   // la columna azul aparece solo si en la zona hubo alguna tarjeta azul
   const conAzul = tabla.some(c => c.azules > 0);

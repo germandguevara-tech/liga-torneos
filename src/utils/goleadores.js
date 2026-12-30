@@ -64,3 +64,9 @@ export function calcularGoleadores({ partidos, clubes, externos, categoria }) {
   return Object.values(mapa).map(j => ({ ...j, total: j.aca + j.otros })).filter(x => x.total > 0)
     .sort((a, b) => b.total - a.total || (a.nombre || "").localeCompare(b.nombre || ""));
 }
+
+// "Hasta la Fecha 7": la última con algún partido jugado
+export function hastaLaFecha(partidos) {
+  const fechas = partidos.filter(p => p.jugado && !p.esLibre && Number.isFinite(p.jornada)).map(p => p.jornada);
+  return fechas.length ? `Hasta la Fecha ${Math.max(...fechas)}` : "";
+}

@@ -16,6 +16,7 @@ import { TabPlayOff } from "./PlayOffZona";
 import { ElegirZonasLiga } from "./ZonasLiga";
 import { useAncho, ElegirTabla, TablaPosicionesTablas, ListaDescuentos, DetalleClubModal, descuentosWO } from "./TablasZona";
 import FlyerTablasModal from "./FlyerTablasModal";
+import { TabGoleadoresZona } from "./GoleadoresZona";
 
 // Pestañas del sitio que se pueden ocultar, y en qué tipos de zona existen
 const PESTANAS_OPCIONALES = [
@@ -246,6 +247,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
   const tieneBracket = config.tipo === "copa" || config.tipo === "copa_cat" || config.tipo === "elim_equipos";
   const tieneFixture = config.tipo === "liga" || config.tipo === "copa_club" || config.tipo === "copa";
   const tieneTablas  = config.tipo === "liga" || config.tipo === "copa_club" || config.tipo === "copa";
+  const tieneGoleadores = PESTANAS_OPCIONALES.find(x => x.id === "Goleadores").tipos.includes(config.tipo);
   const tienePlayoff = config.tipo === "copa_club" || config.tipo === "elim_club";
 
   // Cada pestaña se ve con alguno de estos permisos (Tablas, con cualquiera: es para mirar)
@@ -256,12 +258,13 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     ...(config.tipoParticipantes === "clubes" && p("armado") ? [{ id: "participantes", label: "Participantes" }] : []),
     ...(tieneFixture && cargaPartidos ? [{ id: "fixture",  label: "Fixture"  }] : []),
     ...(tieneTablas  ? [{ id: "tablas",   label: "Tablas"   }] : []),
+    ...(tieneGoleadores ? [{ id: "goleadores", label: "Goleadores" }] : []),
     ...(tieneBracket && (p("armado") || p("resultados")) ? [{ id: "bracket",  label: "Llaves"  }] : []),
     ...(tienePlayoff && (p("armado") || p("resultados")) ? [{ id: "playoff",  label: "Play Off" }] : []),
     ...(p("tarjetas") ? [{ id: "sanciones", label: "Sanciones" }] : []),
   ];
   const tabVisible = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
-  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes" || tabVisible === "tablas" || tabVisible === "sanciones" || tabVisible === "playoff" || (tabVisible === "fixture" && zonaPublicada);
+  const anchoCompleto = tabVisible === "config" || tabVisible === "participantes" || tabVisible === "tablas" || tabVisible === "goleadores" || tabVisible === "sanciones" || tabVisible === "playoff" || (tabVisible === "fixture" && zonaPublicada);
 
   return (
     <ReglasZonaContext.Provider value={woGuardado}>
@@ -285,7 +288,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
       </div>
 
       {/* En Reglas y Participantes se usa todo el ancho en la compu; el resto de las pestañas, por ahora, angostas */}
-      <div className={anchoCompleto ? (tabVisible === "tablas" || tabVisible === "sanciones" || tabVisible === "playoff" ? "admin-ancho medio" : "admin-ancho") : undefined}
+      <div className={anchoCompleto ? (tabVisible === "tablas" || tabVisible === "goleadores" || tabVisible === "sanciones" || tabVisible === "playoff" ? "admin-ancho medio" : "admin-ancho") : undefined}
         style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, ...(anchoCompleto ? {} : { maxWidth: 600, margin: "0 auto" }) }}>
         {/* Las pestañas eligen la primera categoría al abrirse: esperan a que estén cargadas */}
         {cargandoCats || cargandoClubes ? <Spinner /> : <>
@@ -357,11 +360,14 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
             onEditarFixture={() => { setZonaPublicada(false); setGruposFixtureConf({}); }}
           />
         )}
+        {tabVisible === "goleadores" && (
+          <TabGoleadoresZona zonaRef={zonaRef} ligaId={liga.docId} zona={{ ...zona, ...config }} clubes={config.tipo === "elim_club" ? clubes : clubesZona} categorias={categoriasZona} />
+        )}
         {tabVisible === "tablas" && tieneTablas && (
           <>
             {categoriasZona.length > 0 && clubesZona.length > 0 && (
               <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: -4 }}>
-                <button onClick={() => setFlyerTablas(true)} title="Armar una imagen de las posiciones o los goleadores"
+                <button onClick={() => setFlyerTablas(true)} title="Armar una imagen de las posiciones o del Fair Play"
                   style={{ background: "#fff", border: "1px solid #d1fae5", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, color: "#374151", fontWeight: 600 }}>🖼️ Flyer</button>
               </div>
             )}

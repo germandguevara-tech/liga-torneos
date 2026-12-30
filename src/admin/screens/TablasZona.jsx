@@ -20,7 +20,7 @@ export function useAncho() {
 }
 
 const iniciales = n => (n || "").split(" ").filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
-function Logo({ club, size = 20 }) {
+export function Logo({ club, size = 20 }) {
   if (club?.logoUrl) return <img src={club.logoUrl} alt="" style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1.5px solid #dcfce7" }} />;
   return (
     <div style={{ width: size, height: size, borderRadius: "50%", background: "#f0fdf4", border: "1.5px solid #dcfce7", display: "flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.36, fontWeight: 700, color: "#1a3a2a", flexShrink: 0 }}>

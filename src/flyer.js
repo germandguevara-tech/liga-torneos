@@ -295,40 +295,53 @@ function dibujarGrilla(ctx, { filas, cats, y, lugar, historia, club, escudos, ac
   return y;
 }
 
-// ── Posiciones y goleadores de una categoría ────────────────────────────────
+// La tarjeta dibujada, para las columnas de Fair Play
+export function tarjeta(ctx, color, cx, cy, w, h) {
+  ctx.fillStyle = BLANCO; ctx.fillRect(cx - w / 2 - 2, cy - h / 2 - 2, w + 4, h + 4);
+  ctx.fillStyle = color; ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
+}
+
+// ── Posiciones, Fair Play y goleadores de una categoría ────────────────────────────────
 function dibujarTabla(ctx, { tabla, y, lugar, historia, escudos, acento, X, W }) {
-  const { tipo, filas, colores } = tabla, posiciones = tipo === "posiciones";
+  const { tipo, filas, colores, conAzul } = tabla, posiciones = tipo === "posiciones", fair = tipo === "fairplay", conClub = tipo === "goleadores";
   const h = Math.min(historia ? 92 : 74, lugar / (filas.length + 0.85)), cab = h * 0.85;
   y += Math.max(0, (lugar - cab - h * filas.length) / 2) * (historia ? 0.6 : 1);
   const tam = Math.min(30, h * 0.46), r = Math.min(27, h * 0.38), derecha = X + W;
   // Centro de cada columna de números; el club usa lo que queda
   const cols = [["Pts", 500], ["PJ", 566], ["G", 622], ["E", 676], ["P", 730], ["GF", 792], ["GC", 862]].map(([n, x]) => [n, X + x]);
+  const tarjetas = [["rojas", "#dc2626"], ...(conAzul ? [["azules", "#2563eb"]] : []), ["amarillas", "#eab308"]].map(([id, color], i) => ({ id, color, x: derecha - 178 - i * 104 }));
   const fuente = (peso, t) => { ctx.font = `${peso} ${Math.round(t)}px ${FUENTE}`; };
   ctx.textBaseline = "middle";
   ctx.fillStyle = acento; ctx.fillRect(X, y, W, cab);
   ctx.fillStyle = textoSobre(acento); fuente(800, tam * 0.86);
   const cc = y + cab / 2 + 1;
   ctx.textAlign = "center"; ctx.fillText("#", X + 36, cc);
-  ctx.textAlign = "left";   ctx.fillText(posiciones ? "Club" : "Jugador", X + 70, cc);
-  if (!posiciones) ctx.fillText("Club", X + 480, cc);
+  ctx.textAlign = "left";   ctx.fillText(posiciones || fair ? "Club" : "Jugador", X + 70, cc);
+  if (conClub) ctx.fillText("Club", X + 480, cc);
   ctx.textAlign = "center";
   if (posiciones) { cols.forEach(([n, x]) => ctx.fillText(n, x, cc)); ctx.fillText("DG", derecha - 44, cc); }
+  else if (fair) { ctx.fillText("Pts", derecha - 64, cc); tarjetas.forEach(c => tarjeta(ctx, c.color, c.x, cc, tam * 0.66, tam * 0.92)); }
   else ctx.fillText("Goles", derecha - 64, cc);
   y += cab;
   filas.forEach((f, i) => {
-    const tono = posiciones ? colorDeFila(i, colores) : f.puesto === 1 ? { fondo: "#fef9c3", barra: "#eab308" } : null;
-    const cy = y + h / 2, club = posiciones ? f : f.club;
+    const tono = posiciones ? colorDeFila(i, colores) : f.puesto !== 1 ? null : fair ? { fondo: "#dcfce7", barra: "#16a34a" } : { fondo: "#fef9c3", barra: "#eab308" };
+    const cy = y + h / 2, club = posiciones || fair ? f : f.club;
     ctx.fillStyle = tono?.fondo || (i % 2 ? "#f3f4f6" : BLANCO); ctx.fillRect(X, y, W, h + 0.5);
     if (tono) { ctx.fillStyle = tono.barra; ctx.fillRect(X, y, 9, h + 0.5); }
     ctx.fillStyle = "#6b7280"; ctx.textAlign = "center"; fuente(700, tam * 0.86); ctx.fillText(String(posiciones ? i + 1 : f.puesto), X + 36, cy + 1);
-    const xEsc = X + (posiciones ? 70 : 480) + r;
-    dibujarEscudo(ctx, club, escudos.get(club?.docId), xEsc, cy, r);
+    const xEsc = X + (posiciones || fair ? 70 : 480) + r;
+    if (tipo !== "club") dibujarEscudo(ctx, club, escudos.get(club?.docId), xEsc, cy, r);
     ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = "#111827";
     if (posiciones) nombreClub(ctx, f.nombre || "", xEsc + r + 12, cy + 1, X + 462 - (xEsc + r + 12), tam, h);
-    else {
-      nombreClub(ctx, f.nombre || "", X + 70, cy + 1, 396, tam, h);
+    else if (fair) {
+      nombreClub(ctx, f.nombre || "", xEsc + r + 12, cy + 1, tarjetas.at(-1).x - 44 - (xEsc + r + 12), tam, h);
+      ctx.textAlign = "center"; fuente(700, tam);
+      tarjetas.forEach(c => { ctx.fillStyle = f[c.id] ? "#374151" : "#9ca3af"; ctx.fillText(String(f[c.id]), c.x, cy + 1); });
+      ctx.fillStyle = "#111827"; fuente(900, tam * 1.2); ctx.fillText(String(f.pts), derecha - 64, cy + 1);
+    } else {
+      nombreClub(ctx, f.nombre || "", X + 70, cy + 1, conClub ? 396 : W - 70 - 140, tam, h);
       ctx.fillStyle = "#374151";
-      ctx.fillText(textoAjustado(ctx, club?.nombre || "—", derecha - 128 - (xEsc + r + 12), 600, Math.round(tam * 0.88), 16), xEsc + r + 12, cy + 1);
+      if (conClub) ctx.fillText(textoAjustado(ctx, club?.nombre || "—", derecha - 128 - (xEsc + r + 12), 600, Math.round(tam * 0.88), 16), xEsc + r + 12, cy + 1);
       ctx.fillStyle = "#111827"; ctx.textAlign = "center"; fuente(900, tam * 1.2); ctx.fillText(String(f.total), derecha - 64, cy + 1);
     }
     if (posiciones) {
@@ -350,9 +363,10 @@ function dibujarTabla(ctx, { tabla, y, lugar, historia, escudos, acento, X, W })
 // partidos: los de la fecha (con libres). conResultados: muestra el marcador de los jugados.
 // ocultar: partes que no van ("liga", "categoria", "zona", "torneo", "dia", "libre", "sitio").
 // resultados: { tipo: "cruces" | "grilla", cats } muestra todas las categorías (cada partido trae sus celdas).
-// tabla: { tipo: "posiciones" | "goleadores", filas, colores, hasta } en lugar de los partidos.
+// tabla: { tipo: "posiciones" | "fairplay" | "goleadores" | "club", filas, colores, conAzul, hasta } en lugar de los partidos.
+// club: su escudo y su nombre en grande, debajo del título (goleadores de un club).
 // fondo: imagen propia (opcional) y oscurecer (0 a 0.8), para que se lea lo de arriba.
-export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, partidos, clubes, imagenes, conResultados, resultados, tabla, fondo, oscurecer = 0.55, ocultar = [], grande = false, ...datos }) {
+export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, partidos, clubes, imagenes, conResultados, resultados, tabla, club: clubTitular, fondo, oscurecer = 0.55, ocultar = [], grande = false, ...datos }) {
   const va = parte => !ocultar.includes(parte);
   const categoria = va("categoria") && datos.categoria, dominio = va("sitio") && datos.dominio;
   const lugarTorneo = [resultados && "Resultados", va("zona") && datos.zona, va("torneo") && datos.torneo].filter(Boolean).join(" · ");
@@ -377,7 +391,7 @@ export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, parti
   const margen = historia ? 190 : 44, pie = historia ? 230 : 84;
   // Con tablas o con todos los resultados el título va más chico, para que entren números más grandes
   const altoTit = (resultados || tabla) && !historia ? 100 : 134;
-  const altoEnc = (va("liga") ? 104 : 0) + (titulo ? altoTit : 0) + (categoria ? 104 : 0) + (lugarTorneo ? 52 : 0) + (conDia ? 58 : 0);
+  const altoEnc = (va("liga") ? 104 : 0) + (titulo ? altoTit : 0) + (clubTitular ? 124 : 0) + (categoria ? 104 : 0) + (lugarTorneo ? 52 : 0) + (conDia ? 58 : 0);
   const yFilas = margen + altoEnc + 34;
   const altoAbajo = (libres.length ? 54 : 0) + (texto ? 62 : 0);
   const lugar = alto - pie - yFilas - altoAbajo - 10;
@@ -431,6 +445,17 @@ export function dibujarFlyer(canvas, { cfg, diseno, tamano, titulo, texto, parti
   if (titulo) {
     ctx.fillText(textoAjustado(ctx, titulo.toUpperCase(), ANCHO - 100, 900, altoTit - 2, 36), ANCHO / 2, y + altoTit / 2 - 1);
     y += altoTit;
+  }
+
+  if (clubTitular) {
+    const t = textoAjustado(ctx, clubTitular.nombre || "", ANCHO - 120 - 130, 900, 64, 34), w = ctx.measureText(t).width, x0 = (ANCHO - w - 130) / 2;
+    ctx.textAlign = "left"; ctx.fillText(t, x0 + 130, y + 56);
+    sombra(false);
+    ctx.fillStyle = BLANCO; ctx.beginPath(); ctx.arc(x0 + 54, y + 54, 56, 0, Math.PI * 2); ctx.fill();
+    dibujarEscudo(ctx, clubTitular, escudos.get(clubTitular.docId), x0 + 54, y + 54, 46);
+    sombra(true);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    y += 124;
   }
 
   if (categoria) {

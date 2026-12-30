@@ -1,4 +1,4 @@
-// Partes que comparten las ventanas de flyers (FlyerModal, FlyerTablasModal y FlyerFixtureModal)
+// Partes que comparten las ventanas de flyers (FlyerModal, FlyerCuadros y FlyerFixtureModal)
 import { useState, useRef, useEffect } from "react";
 import { BtnPrimary, Campo, Spinner } from "../AdminUI";
 import { compartirCanvas, compartirArchivos, archivoDeCanvas, nombreArchivo } from "../../compartir";
@@ -61,22 +61,30 @@ export function FondoFlyer({ fondo, setFondo, oscurecer, setOscurecer, setError 
 
 // Compartir (celular), Copiar imagen (compu) y Descargar.
 // hojas: para sacar una o varias imágenes con más definición que la vista previa,
-// { cantidad, actual, clave, dibujar(canvas, i) }; clave cambia cuando cambia lo dibujado.
+// { cantidad, actual, clave, dibujar(canvas, i), nombre(i)? }; clave cambia cuando cambia lo dibujado.
 // Sin hojas, sale lo que está en la vista previa.
+// Chrome en Android no comparte más de 10 archivos por vez: si son más, van en tandas
+const POR_TANDA = 10;
+
 export function BotonesFlyer({ canvasRef, listo, nombre, titulo, dominio, setError, hojas }) {
   const [copiado, setCopiado] = useState(false);
   const [saliendo, setSaliendo] = useState(false);
   const relojRef = useRef(null);
   const [preparadas, setPreparadas] = useState(null);   // { clave, archivos }
+  const [avance, setAvance] = useState(0);              // cuántas van listas
+  const [tanda, setTanda] = useState({ clave: null, desde: 0 });
   const esCelu = window.matchMedia("(pointer: coarse)").matches && !!navigator.canShare;
   const cantidad = hojas?.cantidad || 1, clave = hojas?.clave;
 
   async function armarHojas(sigue = () => true) {
     const lienzo = document.createElement("canvas"), archivos = [];
+    setAvance(0);
     try {
       for (let i = 0; i < cantidad && sigue(); i++) {
         hojas.dibujar(lienzo, i);
-        archivos.push(await archivoDeCanvas(lienzo, nombreArchivo(nombre) + (cantidad > 1 ? `-${i + 1}-de-${cantidad}` : "")));
+        archivos.push(await archivoDeCanvas(lienzo, hojas.nombre ? hojas.nombre(i) : nombreArchivo(nombre) + (cantidad > 1 ? `-${i + 1}-de-${cantidad}` : "")));
+        if (sigue()) setAvance(i + 1);
+        if (cantidad > 4) await new Promise(r => setTimeout(r, 0));   // deja responder a la pantalla
       }
     } finally { lienzo.width = lienzo.height = 0; }   // libera la memoria enseguida
     return archivos;
@@ -95,12 +103,18 @@ export function BotonesFlyer({ canvasRef, listo, nombre, titulo, dominio, setErr
   }, [preparar, clave]); // eslint-disable-line react-hooks/exhaustive-deps
   const preparando = preparar && preparadas?.clave !== clave;
   const quieto = !listo || saliendo || preparando;
+  const enTandas = cantidad > POR_TANDA, desde = enTandas && tanda.clave === clave ? tanda.desde : 0, hasta = Math.min(cantidad, desde + POR_TANDA);
+  const espera = "Preparando…" + (cantidad > 4 ? ` ${avance} de ${cantidad}` : "");
 
   async function sacar(soloDescargar) {
     setSaliendo(true); setError("");
     try {
       const opciones = { titulo, url: `https://${dominio}`, soloDescargar };
-      if (hojas) await compartirArchivos(preparar ? preparadas.archivos : await armarHojas(), opciones);
+      if (hojas) {
+        const todas = preparar ? preparadas.archivos : await armarHojas();
+        const como = await compartirArchivos(soloDescargar ? todas : todas.slice(desde, hasta), opciones);
+        if (!soloDescargar && como === "compartido" && enTandas) setTanda({ clave, desde: hasta < cantidad ? hasta : 0 });
+      }
       else await compartirCanvas(canvasRef.current, { nombreArchivo: nombreArchivo(nombre), ...opciones });
     }
     catch (e) { setError("No se pudo guardar el flyer: " + e.message); }
@@ -126,12 +140,13 @@ export function BotonesFlyer({ canvasRef, listo, nombre, titulo, dominio, setErr
   return (
     <>
       <div style={{ display: "flex", gap: 8 }}>
-        {esCelu && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(false)}>{preparando ? "Preparando…" : "Compartir" + varias}</BtnPrimary></div>}
+        {esCelu && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(false)}>{preparando ? espera : enTandas ? `Compartir ${desde + 1} a ${hasta}` : "Compartir" + varias}</BtnPrimary></div>}
         {puedeCopiar && <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={copiar}>{copiado ? "✓ Copiada" : varias ? `Copiar la ${hojas.actual + 1}` : "Copiar imagen"}</BtnPrimary></div>}
         {puedeCopiar
-          ? <button style={{ ...boton, borderRadius: 10, fontSize: 13, padding: "10px 16px" }} disabled={quieto} onClick={() => sacar(true)}>{saliendo ? "Preparando…" : "Descargar" + varias}</button>
-          : <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(true)}>{saliendo ? "Preparando…" : "Descargar" + varias}</BtnPrimary></div>}
+          ? <button style={{ ...boton, borderRadius: 10, fontSize: 13, padding: "10px 16px" }} disabled={quieto} onClick={() => sacar(true)}>{saliendo && !preparar ? espera : "Descargar" + varias}</button>
+          : <div style={{ flex: 1 }}><BtnPrimary fullWidth disabled={quieto} onClick={() => sacar(true)}>{saliendo && !preparar ? espera : "Descargar" + varias}</BtnPrimary></div>}
       </div>
+      {esCelu && enTandas && <div style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>El celular comparte hasta {POR_TANDA} por vez: al volver, el botón pasa a las siguientes.</div>}
       {puedeCopiar && <div role="status" style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>{copiado ? "Lista: pegala en WhatsApp Web con Ctrl+V." : varias ? "Se copia la que estás viendo: pasá a la siguiente y copiala también." : "Copiala y pegala en WhatsApp Web, sin descargar."}</div>}
     </>
   );

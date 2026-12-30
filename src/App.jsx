@@ -3,12 +3,12 @@ import { db } from "./firebase";
 import { collection, doc, getDocs, getDoc, query, where } from "firebase/firestore";
 import { leerPartidosCategoria } from "./partidosResumen";
 import { aplicarCabecera } from "./ligaActual";
-import { partidosDeZona, calcularSuspension, nombreFecha } from "./admin/sanciones";
+import { partidosDeZona, calcularSuspension, nombreFecha, CLASES, VISIBLES_POR_DEFECTO, claseDe, cargoDe, esDeTodoElClub } from "./admin/sanciones";
 import { puestos, golesDeOtrosTorneos, calcularGoleadores } from "./utils/goleadores";
 import { calcularFairPlay, puntosFairPlay } from "./utils/fairPlay";
 import { resultadoCruce, puntosPierna, nombreCruce, textoOrigen, textoDia, clubDeOrigen } from "./admin/playoff";
 import { calcularTabla, coloresDeZona, colorDeFila, leyendaColores, criteriosDeZona } from "./utils/tablaPosiciones";
-import Icono from "./Icono";
+import Icono, { Ic } from "./Icono";
 import { imagenTabla, imagenFecha, compartirCanvas, nombreArchivo } from "./compartir";
 
 
@@ -1142,7 +1142,9 @@ function TabSancionados({ zonaRef, zona, categorias, clubes, ancho }) {
     const tipoPlayoff = ["copa_club", "elim_club"].includes(zona.tipo) ? (zona.tipoPlayoff || "club") : null;
     Promise.all([partidosDeZona(zonaRef, categorias, tipoPlayoff), getDocs(collection(zonaRef, "suspensiones"))])
       .then(([ps, snap]) => {
+        const visibles = zona.sancionesVisibles || VISIBLES_POR_DEFECTO;   // se elige en Reglas
         const items = snap.docs.map(d => ({ docId: d.id, ...d.data() }))
+          .filter(s => visibles.includes(claseDe(s)))
           // Las descartadas y las que se dieron por cumplidas a mano no se muestran
           .filter(s => !s.descartada && !(s.cumplida && s.modoCumplida !== "auto"))
           .map(s => ({ ...s, est: calcularSuspension(ps, s) }))
@@ -1160,9 +1162,10 @@ function TabSancionados({ zonaRef, zona, categorias, clubes, ancho }) {
 
   const club = s => clubes.find(c => c.docId === s.clubId) || { nombre: s.clubNombre };
   const clubesCon = [...new Map(lista.map(s => [s.clubId, club(s).nombre || s.clubNombre])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const nomCat = s => categorias.find(c => c.docId === s.categoriaId)?.nombre || s.categoriaNombre || "";
-  const catsCon = [...new Map(lista.map(s => [s.categoriaId, nomCat(s)])).entries()];
-  const filtrada = lista.filter(s => (!filtroClub || s.clubId === filtroClub) && (!filtroCat || s.categoriaId === filtroCat));
+  const conOtros = lista.some(s => esDeTodoElClub(s) || s.modo);   // hay algo más que jugadores por fechas
+  const nomCat = s => esDeTodoElClub(s) ? "Todo el club" : categorias.find(c => c.docId === s.categoriaId)?.nombre || s.categoriaNombre || "";
+  const catsCon = [...new Map(lista.filter(s => !esDeTodoElClub(s)).map(s => [s.categoriaId, nomCat(s)])).entries()];
+  const filtrada = lista.filter(s => (!filtroClub || s.clubId === filtroClub) && (!filtroCat || esDeTodoElClub(s) || s.categoriaId === filtroCat));
 
   // Qué fechas no juega (tachadas las que ya cumplió) y cuándo vuelve
   function datos(s) {
@@ -1171,11 +1174,17 @@ function TabSancionados({ zonaRef, zona, categorias, clubes, ancho }) {
     const fechas = (s.est.fechas || []).map(j => ({ j, texto: nom(j), cumplida: !s.est.sinFixture && !faltan.has(j), postergada: (s.est.faltan || []).some(f => f.jornada === j && f.postergado) }));
     const sinMas = !s.est.sinFixture && !s.est.completa ? (Number(s.cantidadFechas) || 1) - fechas.length : 0;
     const vuelve = sinMas > 0 ? null : nom(s.est.vuelve);
-    const p = partidos.find(x => x.catId === s.categoriaId && x.jornada === s.est.vuelve && (x.localId === s.clubId || x.visitanteId === s.clubId));
-    const dia = sinMas > 0 ? "" : (p?.fechaReprogramada || p?.fecha || "");
+    const p = partidos.find(x => (esDeTodoElClub(s) || x.catId === s.categoriaId) && x.jornada === s.est.vuelve && (x.localId === s.clubId || x.visitanteId === s.clubId));
+    const dia = sinMas > 0 ? "" : ((!esDeTodoElClub(s) && p?.fechaReprogramada) || p?.fecha || "");
     return { fechas, sinMas, vuelve, dia };
   }
-  const tipo = s => TIPO_SANCION[s.origen?.tipo] || { texto: "Sanción", icono: "🚫" };
+  const tipo = s => esDeTodoElClub(s) ? { texto: claseDe(s) === "directivo" ? cargoDe(s) : "", icono: <Ic n={CLASES[claseDe(s)].icono} /> } : TIPO_SANCION[s.origen?.tipo] || { texto: "Sanción", icono: "🚫" };
+  // El motivo se muestra solo en directivos, público y club
+  const motivo = s => esDeTodoElClub(s) && s.motivo ? <div style={{ fontSize: 11, color: "#6b7280", lineHeight: 1.4 }}>{s.motivo}</div> : null;
+  const sancion = (s, d) => s.modo === "dia" ? "Suspensión por tiempo" : s.modo === "anotada" ? "Sin suspensión" : noJuega(d);
+  const cuando = (s, d) => s.modo === "anotada" ? null : s.modo === "dia"
+    ? <span style={{ fontSize: 11, fontWeight: 700, color: "#92400e", background: "#fef3c7", padding: "3px 9px", borderRadius: 20, whiteSpace: "nowrap" }}>Hasta el {s.hastaDia.split("-").reverse().join("/")}</span>
+    : vuelveChip(d);
   // "Fechas 2 y 4" si son todas fechas comunes; si hay play off, cada una con su nombre
   const noJuega = ({ fechas, sinMas }) => {
     const comunes = fechas.length > 0 && fechas.every(f => /^Fecha \d+$/.test(f.texto));
@@ -1245,7 +1254,7 @@ function TabSancionados({ zonaRef, zona, categorias, clubes, ancho }) {
         </div>
         {ancho && (
           <div style={{ display: "grid", gridTemplateColumns: cols, gap: 10, padding: "8px 18px", fontSize: 10, fontWeight: 700, color: "#166534", textTransform: "uppercase", letterSpacing: 0.4, borderBottom: "1px solid #f0fdf4" }}>
-            <span>Jugador</span><span>Club</span><span>Categoría</span><span>No juega</span><span>Vuelve</span>
+            <span>{conOtros ? "Sancionado" : "Jugador"}</span><span>Club</span><span>Categoría</span><span>{conOtros ? "Sanción" : "No juega"}</span><span>Vuelve</span>
           </div>
         )}
         {filtrada.length === 0 && <div style={{ padding: 18, textAlign: "center", color: "#9ca3af", fontSize: 13 }}>Sin sancionados con este filtro</div>}
@@ -1262,8 +1271,8 @@ function TabSancionados({ zonaRef, zona, categorias, clubes, ancho }) {
                 <span style={{ fontSize: 12, color: "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.nombre}</span>
               </div>
               <span style={{ fontSize: 12, color: "#374151" }}>{nomCat(s)}</span>
-              <span style={{ fontSize: 12, color: "#374151", lineHeight: 1.5 }}>{noJuega(d)}</span>
-              <span>{vuelveChip(d)}</span>
+              <span style={{ fontSize: 12, color: "#374151", lineHeight: 1.5 }}>{sancion(s, d)}{motivo(s)}</span>
+              <span>{cuando(s, d)}</span>
             </div>
           );
           return (
@@ -1278,14 +1287,14 @@ function TabSancionados({ zonaRef, zona, categorias, clubes, ancho }) {
                 </div>
                 <span style={{ fontSize: 10, color: "#6b7280", whiteSpace: "nowrap" }}>{t.icono} {t.texto}</span>
               </div>
-              <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.5 }}>No juega: {noJuega(d)}</div>
-              <div>{vuelveChip(d)}</div>
+              <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.5 }}>{!s.modo && (claseDe(s) === "directivo" ? "No dirige: " : esDeTodoElClub(s) ? "Cumple en: " : "No juega: ")}{sancion(s, d)}{motivo(s)}</div>
+              {s.modo !== "anotada" && <div>{cuando(s, d)}</div>}
             </div>
           );
         })}
       </Card>
       <div style={{ fontSize: 11, color: "#9ca3af", padding: "0 4px", lineHeight: 1.5 }}>
-        La fecha libre no cuenta. Si un partido se posterga, el jugador lo cumple cuando se juegue. Las fechas tachadas ya las cumplió.
+        La fecha libre no cuenta. Si un partido se posterga, {conOtros ? "se cumple" : "el jugador lo cumple"} cuando se juegue. Las fechas tachadas ya las cumplió.
       </div>
     </div>
   );

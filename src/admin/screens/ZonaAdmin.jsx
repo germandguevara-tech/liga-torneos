@@ -13,6 +13,7 @@ import { ReglasZonaContext, REGLAS_WO_POR_DEFECTO, reglasGuardadas } from "../re
 import { borrarFixture, errorBorrado } from "../borrarFixture";
 import { exportarTablasExcel, exportarFechaExcel } from "../utils/exportarExcel";
 import { TabSanciones } from "./SancionesZona";
+import { CLASES, VISIBLES_POR_DEFECTO } from "../sanciones";
 import { TabPlayOff } from "./PlayOffZona";
 import { ElegirZonasLiga } from "./ZonasLiga";
 import { useAncho, ElegirTabla, TablaPosicionesTablas, ListaDescuentos, DetalleClubModal, descuentosWO } from "./TablasZona";
@@ -77,6 +78,7 @@ function ZonaAdminContenido({ liga, temporada, competencia, zona, onBack }) {
     amarillasZonas:             zona.amarillasZonas             || [],
     golesZonas:                 zona.golesZonas                 || [],
     pestanasOcultas:            zona.pestanasOcultas            || [],
+    sancionesVisibles:          zona.sancionesVisibles          || VISIBLES_POR_DEFECTO,
   });
   const [guardandoConfig, setGuardandoConfig] = useState(false);
 
@@ -596,11 +598,28 @@ function TabConfig({ config, setConfig, tablaConf, setTablaConf, tablaAcumConf, 
               {PESTANAS_OPCIONALES.filter(p => p.tipos.includes(config.tipo)).map(p => {
                 const visible = !config.pestanasOcultas.includes(p.id);
                 return (
-                  <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <Switch value={visible} onChange={v => setConfig(c => ({ ...c,
                       pestanasOcultas: v ? c.pestanasOcultas.filter(x => x !== p.id) : [...c.pestanasOcultas, p.id] }))} />
                     <span style={{ flex: 1, fontSize: 13, color: visible ? "#111827" : "#9ca3af" }}><Ic n={p.icono} /> {p.id}</span>
                     {!visible && <span style={{ fontSize: 11, color: "#9ca3af" }}>Oculta</span>}
+                  </div>
+                  {p.id === "Sancionados" && visible && (
+                    <div style={{ marginLeft: 20, paddingLeft: 14, borderLeft: "2px solid #dcfce7", display: "flex", flexDirection: "column", gap: 9 }}>
+                      <div style={{ fontSize: 11, color: "#9ca3af", lineHeight: 1.4 }}>Qué sanciones se muestran en el sitio. En el panel las ves siempre todas.</div>
+                      {Object.entries(CLASES).map(([id, k]) => {
+                        const si = config.sancionesVisibles.includes(id);
+                        return (
+                          <div key={id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <Switch value={si} onChange={v => setConfig(c => ({ ...c,
+                              sancionesVisibles: Object.keys(CLASES).filter(x => x === id ? v : c.sancionesVisibles.includes(x)) }))} />
+                            <span style={{ flex: 1, fontSize: 13, color: si ? "#111827" : "#9ca3af" }}><Ic n={k.icono} /> {k.plural}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   </div>
                 );
               })}

@@ -6,9 +6,29 @@
 //   - la fecha en que el club queda libre no cuenta;
 //   - si un partido de esas fechas se posterga, sigue siendo de la sanción: cuando se
 //     juegue, él no lo juega. La sanción queda cumplida cuando se jugaron todos.
+// Las de directivos, público y club valen para TODO el club: cuentan las fechas del club
+// en cualquier categoría. La fecha de la expulsión no descuenta (se empieza en la siguiente).
 import * as XLSX from "xlsx";
 import { collection, doc, getDoc, getDocs, query, where, documentId } from "firebase/firestore";
 import { db } from "../firebase";
+
+// A quién se sanciona (campo "clase"; las que no lo tienen son de jugadores)
+export const CLASES = {
+  jugador:   { nombre: "Jugador",   plural: "Jugadores",  icono: "persona" },
+  directivo: { nombre: "Directivo", plural: "Directivos", icono: "directivo" },
+  publico:   { nombre: "Público",   plural: "Público",    icono: "personas" },
+  club:      { nombre: "Club",      plural: "Club",       icono: "escudo" },
+};
+export const CARGOS = ["Técnico", "Ayudante técnico", "Delegado", "Subdelegado", "Otro"];
+export const claseDe = s => CLASES[s?.clase] ? s.clase : "jugador";
+export const esDeTodoElClub = s => claseDe(s) !== "jugador";
+// Lo que va debajo del nombre: el cargo del directivo, "Público" o "Club"
+export const cargoDe = s => claseDe(s) === "directivo" ? (s.cargo || "Directivo") : CLASES[claseDe(s)].nombre;
+// Qué clases se ven en el sitio (se elige en Reglas)
+export const VISIBLES_POR_DEFECTO = ["jugador"];
+
+const leCuenta = (p, s) => esDeTodoElClub(s) || p.catId === s.categoriaId;
+const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 // Los partidos de play off van después del fixture: se numeran desde acá (una ronda
 // ocupa dos números, ida y vuelta) y se muestran con el nombre de la ronda.
@@ -67,8 +87,9 @@ async function partidosPlayOff(zonaRef, categorias, tipoPlayoff, { soloPublicada
 }
 
 // Nombre de una fecha del club: "Fecha 7" o la ronda del play off ("Semifinal (ida)")
-export function nombreFecha(partidos, { clubId, categoriaId }, jornada) {
-  const p = partidos.find(x => x.catId === categoriaId && x.jornada === jornada && (x.localId === clubId || x.visitanteId === clubId));
+export function nombreFecha(partidos, s, jornada) {
+  const { clubId } = s;
+  const p = partidos.find(x => leCuenta(x, s) && x.jornada === jornada && (x.localId === clubId || x.visitanteId === clubId));
   if (p?.etiquetaFecha) return p.etiquetaFecha;
   return esJornadaPO(jornada) ? "el próximo partido" : `Fecha ${jornada}`;
 }
@@ -100,10 +121,14 @@ export function tarjetasDe(partidos) {
 }
 
 // Fechas que no juega un sancionado. { fechas, vuelve, cumplida, faltan, completa }
-export function calcularSuspension(partidos, { clubId, categoriaId, fechaSancion, cantidadFechas }) {
+// modo "dia": hasta un día (inclusive). modo "anotada": sin suspensión, queda escrita.
+export function calcularSuspension(partidos, s) {
+  const { clubId, categoriaId, fechaSancion, cantidadFechas } = s;
+  if (s.modo === "dia") return { modo: "dia", fechas: [], faltan: [], vuelve: 0, completa: true, cumplida: !!s.hastaDia && hoyISO() > s.hastaDia };
+  if (s.modo === "anotada") return { modo: "anotada", fechas: [], faltan: [], vuelve: 0, completa: true, cumplida: false };
   const cant = Math.max(1, Number(cantidadFechas) || 1);
-  const delClub = partidos.filter(p => p.catId === categoriaId && !p.esLibre && (p.localId === clubId || p.visitanteId === clubId));
-  if (!clubId || !categoriaId || delClub.length === 0) {
+  const delClub = partidos.filter(p => leCuenta(p, s) && !p.esLibre && (p.localId === clubId || p.visitanteId === clubId));
+  if (!clubId || (!categoriaId && !esDeTodoElClub(s)) || delClub.length === 0) {
     // Sin fixture para calcular (por ejemplo una sanción vieja): números de fecha seguidos
     const fechas = Array.from({ length: cant }, (_, i) => fechaSancion + 1 + i);
     return { fechas, vuelve: fechaSancion + cant + 1, cumplida: false, faltan: [], completa: false, sinFixture: true };
@@ -174,7 +199,7 @@ export function pendientesDeSancion(tarjetas, suspensiones, reglas, externas = [
   const claves = new Set(suspensiones.map(s => s.origen?.clave).filter(Boolean));
   // Una sanción cargada para ese jugador en esa fecha (a mano, o por amarillas) también vale
   const yaSancionado = (t, jornada, tipo) => suspensiones.some(s =>
-    (!s.origen || s.origen.tipo === tipo) && s.categoriaId === t.catId && s.fechaSancion === jornada &&
+    !esDeTodoElClub(s) && (!s.origen || s.origen.tipo === tipo) && s.categoriaId === t.catId && s.fechaSancion === jornada &&
     ((t.jugadorId && s.jugadorDocId === t.jugadorId) || normal(s.jugadorNombre) === normal(t.nombre)));
   const lista = [];
 
@@ -261,5 +286,17 @@ export function exportarTarjetasExcel({ filas, nombreCat, conAzul, titulo }) {
   const h2 = XLSX.utils.aoa_to_sheet(detalle);
   h2["!cols"] = [{ wch: 16 }, { wch: 11 }, { wch: 28 }, { wch: 22 }, { wch: 14 }, { wch: 22 }, { wch: 9 }];
   XLSX.utils.book_append_sheet(wb, h2, "Detalle");
+  XLSX.writeFile(wb, `${titulo.replace(/[\\/:*?"<>|]/g, "-")}.xlsx`);
+}
+
+// El libro de sanciones: una fila por sanción
+export function exportarSancionesExcel({ filas, titulo }) {
+  const wb = XLSX.utils.book_new();
+  const h = XLSX.utils.aoa_to_sheet([
+    ["Tipo", "Nombre", "Cargo", "DNI", "Club", "Categoría", "Zona", "Sancionado en", "Sanción", "Estado", "Motivo", "Observaciones internas", "Cargada el"],
+    ...filas.map(f => [f.tipo, f.nombre, f.cargo, f.dni, f.club, f.categoria, f.zona, f.fecha, f.sancion, f.estado, f.motivo, f.observaciones, f.cargada]),
+  ]);
+  h["!cols"] = [11, 26, 16, 11, 22, 16, 18, 16, 30, 24, 34, 40, 11].map(wch => ({ wch }));
+  XLSX.utils.book_append_sheet(wb, h, "Sanciones");
   XLSX.writeFile(wb, `${titulo.replace(/[\\/:*?"<>|]/g, "-")}.xlsx`);
 }

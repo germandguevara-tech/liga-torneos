@@ -1,4 +1,5 @@
-// Pestaña Sanciones de una zona: dos hojas.
+// Pestaña Sanciones de una zona: tres hojas.
+//   Libro: todas las sanciones, para el control de la liga (LibroSanciones.jsx).
 //   Suspensiones: pendientes de sanción (rojas y amarillas acumuladas), activas y cumplidas.
 //   Tarjetas: cuántas amarillas, rojas y azules tiene cada jugador, con filtros y Excel.
 // El cálculo (fechas que no juega, pendientes, resumen) está en ../sanciones.js
@@ -12,7 +13,10 @@ import {
   partidosDeZona, tarjetasDe, calcularSuspension, textoFechas, pendientesDeSancion,
   resumenPorJugador, exportarTarjetasExcel, nombreFecha, esJornadaPO,
   datosDeOtrasZonas, dnisDe, claveAcumulada, sancionesSinTerminar,
+  CLASES, CARGOS, claseDe, cargoDe, esDeTodoElClub,
 } from "../sanciones";
+import { leerNotas, guardarNota, borrarNota } from "../notasSanciones";
+import LibroSanciones from "./LibroSanciones";
 import { Ic } from "../../Icono";
 
 const fechaCorta = iso => { if (!iso) return ""; const [, m, d] = iso.split("-"); return `${d}/${m}`; };
@@ -25,8 +29,9 @@ const ahora = () => Date.now();   // hora de carga (se llama al guardar)
 
 // Día de una fecha del club (para "Vuelve Fecha 7 (21/03)")
 function diaDe(partidos, s, jornada) {
-  const p = partidos.find(x => x.catId === s.categoriaId && x.jornada === jornada && (x.localId === s.clubId || x.visitanteId === s.clubId))
-    || partidos.find(x => x.catId === s.categoriaId && x.jornada === jornada);
+  const mia = x => x.jornada === jornada && (esDeTodoElClub(s) || x.catId === s.categoriaId);
+  const p = partidos.find(x => mia(x) && (x.localId === s.clubId || x.visitanteId === s.clubId)) || partidos.find(mia);
+  if (esDeTodoElClub(s)) return p?.fecha || "";   // una categoría reprogramada no cambia el día de la fecha
   return p?.fechaReprogramada || p?.fecha || "";
 }
 
@@ -49,12 +54,16 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
   const [pendingDel,   setPendingDel]   = useState(null);
   const [filtroClub,   setFiltroClub]   = useState("");
   const [filtroCat,    setFiltroCat]    = useState("");
+  const [filtroClase,  setFiltroClase]  = useState("");
+  const [notas,        setNotas]        = useState(null);     // observaciones internas (null: no se pudieron leer)
+  const competenciaId = zonaRef.parent.parent.id;
   const nombreCat = id => categorias.find(c => c.docId === id)?.nombre || "";
 
   async function cargar() {
     setCargando(true);
     try {
-      const [ps, snap] = await Promise.all([partidosDeZona(zonaRef, categorias, tipoPlayoff), getDocs(susCol)]);
+      const [ps, snap, nts] = await Promise.all([partidosDeZona(zonaRef, categorias, tipoPlayoff), getDocs(susCol), leerNotas(ligaId, competenciaId)]);
+      setNotas(nts);
       let items = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
       // Con el fixture al día: se marcan cumplidas (o se vuelven a activar) y se corrige la fecha de vuelta
       const cambios = [];
@@ -66,7 +75,7 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
         if (!s.cumplida && est.cumplida) Object.assign(c, { cumplida: true, modoCumplida: "auto" });
         if (s.cumplida && s.modoCumplida === "auto" && !est.cumplida) Object.assign(c, { cumplida: false, modoCumplida: null });
         if (est.vuelve !== s.fechaVuelve) c.fechaVuelve = est.vuelve;
-        const texto = est.completa ? nombreFecha(ps, s, est.vuelve) : "";
+        const texto = est.completa && !est.modo ? nombreFecha(ps, s, est.vuelve) : "";
         if (texto !== (s.fechaVuelveTexto || "")) c.fechaVuelveTexto = texto;
         if (Object.keys(c).length) cambios.push(updateDoc(doc(susCol, s.docId), c));
         return { ...s, ...c, est };
@@ -109,7 +118,8 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
     try {
       const club = clubes.find(c => c.docId === s.clubId) || clubes.find(c => normal(c.nombre) === normal(s.clubNombre));
       const cat = categorias.find(c => normal(c.nombre) === normal(s.categoriaNombre)) || categorias.find(c => c.docId === s.categoriaId);
-      const dni = s.jugadorDni || dnis.get(s.jugadorDocId) || "";
+      const propio = !esDeTodoElClub(s);
+      const dni = !propio ? "" : s.jugadorDni || dnis.get(s.jugadorDocId) || "";
       let jugadorDocId = "";
       if (dni) {
         const q = await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("dni", "==", dni), where("competenciaId", "==", zonaRef.parent.parent.id))).catch(() => null);
@@ -118,7 +128,8 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
       await addDoc(susCol, {
         jugadorDocId, jugadorDni: dni, jugadorNombre: s.jugadorNombre,
         clubId: club?.docId || "", clubNombre: club?.nombre || s.clubNombre,
-        categoriaId: cat?.docId || "", categoriaNombre: cat?.nombre || s.categoriaNombre,
+        categoriaId: propio ? cat?.docId || "" : "", categoriaNombre: propio ? cat?.nombre || s.categoriaNombre : "",
+        ...(propio ? {} : { clase: claseDe(s), cargo: s.cargo || "" }),
         fechaSancion: 0, cantidadFechas: s.faltan, fechaVuelve: s.faltan + 1,
         motivo: `Viene de ${s.zona.nombre}${s.motivo ? `: ${s.motivo}` : ""}`,
         cumplida: false, creadoEn: ahora(), origen: { clave: s.clave, tipo: "arrastre" },
@@ -149,13 +160,16 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
   }
   async function confirmarEliminar() {
     await deleteDoc(doc(susCol, pendingDel.docId));
+    if (notas?.has(pendingDel.docId)) await borrarNota(pendingDel.docId).catch(() => {});
     setSuspensiones(prev => prev.filter(s => s.docId !== pendingDel.docId));
     setPendingDel(null);
   }
 
-  const filtrar = l => l.filter(s => (!filtroClub || s.clubId === filtroClub) && (!filtroCat || (s.categoriaId ?? s.catId) === filtroCat));
+  const filtrar = l => l.filter(s => (!filtroClub || s.clubId === filtroClub) && (!filtroClase || claseDe(s) === filtroClase)
+    && (!filtroCat || esDeTodoElClub(s) || (s.categoriaId ?? s.catId) === filtroCat));
   const pendVis    = filtrar(pendientes.map(p => ({ ...p, categoriaId: p.catId })));
-  const activos    = filtrar(suspensiones.filter(s => !s.cumplida && !s.descartada));
+  const activos    = filtrar(suspensiones.filter(s => !s.cumplida && !s.descartada && s.modo !== "anotada"));
+  const anotadas   = filtrar(suspensiones.filter(s => !s.cumplida && !s.descartada && s.modo === "anotada"));
   const cumplidas  = filtrar(suspensiones.filter(s => s.cumplida && !s.descartada));
   const descartadas = filtrar(suspensiones.filter(s => s.descartada));
 
@@ -170,6 +184,10 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
         <option value="">Todas las categorías</option>
         {categorias.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
       </select>
+      <select aria-label="Tipo" value={filtroClase} onChange={e => setFiltroClase(e.target.value)} style={{ ...sel, flex: 1, minWidth: 110 }}>
+        <option value="">Todos los tipos</option>
+        {Object.entries(CLASES).map(([id, k]) => <option key={id} value={id}>{k.plural}</option>)}
+      </select>
     </div>
   );
   const pestana = activo => ({ border: activo ? "1px solid #1a3a2a" : "1px solid #d1fae5", background: activo ? "#1a3a2a" : "#fff", color: activo ? "#4ade80" : "#374151", borderRadius: 20, padding: "6px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer" });
@@ -179,11 +197,14 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         <button style={pestana(vista === "susp")} onClick={() => setVista("susp")}>Suspensiones{pendientes.length ? ` · ${pendientes.length} pendiente${pendientes.length === 1 ? "" : "s"}` : ""}</button>
         <button style={pestana(vista === "tarj")} onClick={() => setVista("tarj")}>Tarjetas</button>
+        <button style={pestana(vista === "libro")} onClick={() => setVista("libro")}>Libro</button>
         <span style={{ flex: 1 }} />
-        {vista === "susp" && <button onClick={() => setModal({})} style={{ ...btnChico, background: "#1a3a2a", color: "#4ade80", border: "none", padding: "7px 14px" }}>+ Sanción</button>}
+        {vista !== "tarj" && <button onClick={() => setModal({})} style={{ ...btnChico, background: "#1a3a2a", color: "#4ade80", border: "none", padding: "7px 14px" }}>+ Sanción</button>}
       </div>
 
-      {cargando ? <Spinner /> : vista === "tarj" ? (
+      {cargando ? <Spinner /> : vista === "libro" ? (
+        <LibroSanciones zonaRef={zonaRef} ligaId={ligaId} suspensiones={suspensiones} partidos={partidos} notas={notas} ancho={ancho} />
+      ) : vista === "tarj" ? (
         <VistaTarjetas tarjetas={tarjetas} clubes={clubesOpc} categorias={categorias} nombreCat={nombreCat}
           pendientes={pendientes} reglas={reglas} ancho={ancho} onSancionar={p => setModal({ inicial: p })}
           amOtras={amOtras} otrasNombres={otras.map(z => z.nombre)} />
@@ -222,7 +243,7 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
                     <div style={{ flex: 1, minWidth: 160 }}>
                       <div style={{ fontWeight: 700, fontSize: 13, color: "#111827" }}>{s.jugadorNombre}</div>
                       <div style={{ fontSize: 11, color: "#6b7280", marginTop: 1 }}>
-                        {s.clubNombre} · {s.categoriaNombre} — le {s.faltan === 1 ? "falta 1 fecha" : `faltan ${s.faltan} fechas`} de {s.zona.nombre}{s.motivo ? ` (${s.motivo})` : ""}
+                        {s.clubNombre} · {esDeTodoElClub(s) ? cargoDe(s) : s.categoriaNombre} — le {s.faltan === 1 ? "falta 1 fecha" : `faltan ${s.faltan} fechas`} de {s.zona.nombre}{s.motivo ? ` (${s.motivo})` : ""}
                       </div>
                     </div>
                     <button onClick={() => pasarAca(s)} disabled={!!pasando} style={{ ...btnChico, background: "#dc2626", color: "#fff", border: "none" }}>
@@ -236,18 +257,30 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
 
           <SeccionLabel>Activos</SeccionLabel>
           {activos.length === 0
-            ? <EmptyState icono="listo" titulo="Sin sancionados activos" descripcion="No hay jugadores con suspensiones pendientes" />
-            : <ListaSuspensiones lista={activos} partidos={partidos} ancho={ancho}
+            ? <EmptyState icono="listo" titulo="Sin sancionados activos" descripcion="No hay suspensiones pendientes" />
+            : <ListaSuspensiones lista={activos} partidos={partidos} ancho={ancho} notas={notas}
                 acciones={s => <>
                   <button onClick={() => setModal({ editar: s })} title="Editar" style={btnChico}><Ic n="lapiz" /></button>
                   <button onClick={() => marcarCumplida(s, true)} style={{ ...btnChico, background: "#dcfce7", border: "none", color: "#166534" }}>✓ Cumplida</button>
                   <button onClick={() => setPendingDel(s)} title="Borrar" style={{ ...btnChico, color: "#dc2626", borderColor: "#fecaca" }}>✕</button>
                 </>} />}
 
+          {anotadas.length > 0 && (
+            <>
+              <SeccionLabel>Anotadas (sin suspensión)</SeccionLabel>
+              <ListaSuspensiones lista={anotadas} partidos={partidos} ancho={ancho} notas={notas}
+                acciones={s => <>
+                  <button onClick={() => setModal({ editar: s })} title="Editar" style={btnChico}><Ic n="lapiz" /></button>
+                  <button onClick={() => marcarCumplida(s, true)} title="Pasa a Cumplidas" style={{ ...btnChico, background: "#dcfce7", border: "none", color: "#166534" }}>✓ Cerrar</button>
+                  <button onClick={() => setPendingDel(s)} title="Borrar" style={{ ...btnChico, color: "#dc2626", borderColor: "#fecaca" }}>✕</button>
+                </>} />
+            </>
+          )}
+
           {cumplidas.length > 0 && (
             <>
               <SeccionLabel>Cumplidas</SeccionLabel>
-              <ListaSuspensiones lista={cumplidas} partidos={partidos} ancho={ancho} apagada
+              <ListaSuspensiones lista={cumplidas} partidos={partidos} ancho={ancho} notas={notas} apagada
                 acciones={s => <>
                   <span style={chip(s.modoCumplida === "auto" ? "#e0f2fe" : "#f0fdf4", s.modoCumplida === "auto" ? "#0369a1" : "#166534")}>{s.modoCumplida === "auto" ? "Auto ✓" : s.modoCumplida === "pasada" ? "Pasó a otro torneo" : "Manual ✓"}</span>
                   <button onClick={() => marcarCumplida(s, false)} title="Volver a activa" style={btnChico}><Ic n="volver" /> Deshacer</button>
@@ -277,7 +310,7 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
 
       {modal && (
         <ModalSancion zonaRef={zonaRef} ligaId={ligaId} clubes={clubes} categorias={categorias} partidos={partidos}
-          inicial={modal.inicial} editar={modal.editar}
+          inicial={modal.inicial} editar={modal.editar} notas={notas} nota={modal.editar && notas?.get(modal.editar.docId)}
           onGuardar={() => { setModal(null); cargar(); }} onClose={() => setModal(null)} />
       )}
       {pendingDel && (
@@ -290,7 +323,18 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
 }
 
 // ── Lista de suspensiones: filas en la compu, tarjetas en el celular ─────────────
-function ListaSuspensiones({ lista, partidos, ancho, acciones, apagada }) {
+function ListaSuspensiones({ lista, partidos, ancho, notas, acciones, apagada }) {
+  const debajo = s => {
+    const obs = notas?.get(s.docId)?.observaciones;
+    return <>
+      {claseDe(s) === "directivo" && <div style={{ fontSize: 11, color: "#6b7280" }}>{cargoDe(s)}</div>}
+      {s.motivo && <div style={{ fontSize: 11, color: "#9ca3af", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: ancho ? "nowrap" : "normal" }} title={s.motivo}>{s.motivo}</div>}
+      {obs && <div style={{ fontSize: 11, color: "#92400e", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: ancho ? "nowrap" : "normal" }} title={"Interno: " + obs}><Ic n="candado" /> {obs}</div>}
+    </>;
+  };
+  const nombre = s => <>{esDeTodoElClub(s) && <><Ic n={CLASES[claseDe(s)].icono} /> </>}{s.jugadorNombre}</>;
+  const dondeFue = s => s.enCategoriaNombre ? ` · ${s.enCategoriaNombre}` : "";
+  const deModo = s => s.modo === "dia" ? `Hasta el ${fechaCorta(s.hastaDia)}/${(s.hastaDia || "").slice(2, 4)}` : s.modo === "anotada" ? "Sin suspensión" : "";
   const datos = s => {
     const est = s.est || {};
     const fechas = est.fechas || [];
@@ -304,30 +348,30 @@ function ListaSuspensiones({ lista, partidos, ancho, acciones, apagada }) {
     return { fechas, dia, falta, nom, textoNoJuega, sinMas, vuelve };
   };
   if (ancho) {
-    const grid = "minmax(0,1.5fr) minmax(0,1fr) 90px 92px minmax(0,1.3fr) 118px auto";
+    const grid = `minmax(0,1.5fr) minmax(0,1fr) 86px 92px minmax(0,1.3fr) 118px ${apagada ? 236 : 166}px`;
     return (
       <Card style={apagada ? { opacity: 0.8 } : undefined}>
         <div style={{ display: "grid", gridTemplateColumns: grid, gap: 8, padding: "8px 14px", background: "#dcfce7", fontSize: 11, fontWeight: 700, color: "#166534" }}>
-          <span>Jugador</span><span>Club</span><span>Categoría</span><span>Sancionado</span><span>No juega</span><span>Vuelve</span><span />
+          <span>{lista.some(esDeTodoElClub) ? "Sancionado" : "Jugador"}</span><span>Club</span><span>Categoría</span><span>{lista.some(esDeTodoElClub) ? "Cuándo" : "Sancionado"}</span><span>{lista.some(esDeTodoElClub) ? "Sanción" : "No juega"}</span><span>Vuelve</span><span />
         </div>
         {lista.map(s => {
           const { fechas, dia, falta, nom, textoNoJuega, sinMas, vuelve } = datos(s);
           return (
             <div key={s.docId} style={{ display: "grid", gridTemplateColumns: grid, gap: 8, padding: "9px 14px", borderTop: "1px solid #f0fdf4", alignItems: "center", fontSize: 12 }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.jugadorNombre}</div>
-                {s.motivo && <div style={{ fontSize: 11, color: "#9ca3af", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={s.motivo}>{s.motivo}</div>}
+                <div style={{ fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nombre(s)}</div>
+                {debajo(s)}
               </div>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#374151" }}>{s.clubNombre}</span>
-              <span style={{ color: "#6b7280" }}>{s.categoriaNombre}</span>
-              <span style={{ color: "#6b7280" }}>{s.origen?.tipo === "arrastre" ? "Otro torneo" : nombreFecha(partidos, s, s.fechaSancion)}</span>
+              <span style={{ color: "#6b7280" }}>{esDeTodoElClub(s) ? "Todo el club" : s.categoriaNombre}</span>
+              <span style={{ color: "#6b7280" }}>{s.origen?.tipo === "arrastre" ? "Otro torneo" : nombreFecha(partidos, s, s.fechaSancion)}{dondeFue(s)}</span>
               <div style={{ minWidth: 0 }}>
-                <span style={{ color: "#991b1b", fontWeight: 600 }}>{plural(s.cantidadFechas, "fecha", "fechas")}</span>
+                <span style={{ color: "#991b1b", fontWeight: 600 }}>{deModo(s) || plural(s.cantidadFechas, "fecha", "fechas")}</span>
                 {fechas.length > 0 && <span style={{ color: "#6b7280" }}> ({textoNoJuega})</span>}
                 {falta.length > 0 && !s.cumplida && <div style={{ fontSize: 10, color: "#b45309", fontWeight: 600 }}>Le falta la {textoFechas(falta.map(f => f.jornada), nom)} (postergada)</div>}
                 {sinMas > 0 && !s.cumplida && <div style={{ fontSize: 10, color: "#b45309", fontWeight: 600 }}>Le {sinMas === 1 ? "falta 1 fecha" : `faltan ${sinMas} fechas`}: su club no tiene más partidos cargados</div>}
               </div>
-              <span style={chip("#dcfce7", "#166534")}>{vuelve}{dia && !sinMas ? ` · ${fechaCorta(dia)}` : ""}</span>
+              {s.modo ? <span /> : <span style={chip("#dcfce7", "#166534")}>{vuelve}{dia && !sinMas ? ` · ${fechaCorta(dia)}` : ""}</span>}
               <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>{acciones(s)}</div>
             </div>
           );
@@ -340,13 +384,13 @@ function ListaSuspensiones({ lista, partidos, ancho, acciones, apagada }) {
     return (
       <Card key={s.docId} style={apagada ? { opacity: 0.8 } : undefined}>
         <div style={{ padding: "12px 14px" }}>
-          <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{s.jugadorNombre}</div>
-          <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{s.clubNombre}{s.categoriaNombre ? ` · ${s.categoriaNombre}` : ""}</div>
-          {s.motivo && <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>{s.motivo}</div>}
+          <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{nombre(s)}</div>
+          <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{s.clubNombre}{esDeTodoElClub(s) ? " · Todo el club" : s.categoriaNombre ? ` · ${s.categoriaNombre}` : ""}</div>
+          {debajo(s)}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-            <span style={chip("#fef3c7", "#92400e")}>Sancionado {s.origen?.tipo === "arrastre" ? "en otro torneo" : corto(partidos, s, s.fechaSancion)}</span>
-            <span style={chip("#fee2e2", "#991b1b")}>{plural(s.cantidadFechas, "fecha", "fechas")}{fechas.length ? ` (${textoNoJuega})` : ""}</span>
-            <span style={chip("#dcfce7", "#166534")}>Vuelve {sinMas ? "– sin partido todavía" : esJornadaPO(s.fechaVuelve) ? `en ${vuelve}` : `F${s.fechaVuelve}`}{dia && !sinMas ? ` · ${fechaCorta(dia)}` : ""}</span>
+            <span style={chip("#fef3c7", "#92400e")}>Sancionado {s.origen?.tipo === "arrastre" ? "en otro torneo" : corto(partidos, s, s.fechaSancion)}{dondeFue(s)}</span>
+            <span style={chip("#fee2e2", "#991b1b")}>{deModo(s) || plural(s.cantidadFechas, "fecha", "fechas")}{fechas.length ? ` (${textoNoJuega})` : ""}</span>
+            {!s.modo && <span style={chip("#dcfce7", "#166534")}>Vuelve {sinMas ? "– sin partido todavía" : esJornadaPO(s.fechaVuelve) ? `en ${vuelve}` : `F${s.fechaVuelve}`}{dia && !sinMas ? ` · ${fechaCorta(dia)}` : ""}</span>}
           </div>
           {falta.length > 0 && !s.cumplida && <div style={{ fontSize: 11, color: "#b45309", fontWeight: 600, marginTop: 6 }}>Le falta cumplir la {textoFechas(falta.map(f => f.jornada), nom)} (postergada)</div>}
           {sinMas > 0 && !s.cumplida && <div style={{ fontSize: 11, color: "#b45309", fontWeight: 600, marginTop: 6 }}>Le {sinMas === 1 ? "falta 1 fecha" : `faltan ${sinMas} fechas`}: su club no tiene más partidos cargados</div>}
@@ -359,7 +403,23 @@ function ListaSuspensiones({ lista, partidos, ancho, acciones, apagada }) {
 
 // ── Cargar o editar una sanción ──────────────────────────────────────────────────
 // inicial: un pendiente (roja o amarillas) con el jugador ya elegido. editar: una suspensión.
-function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, editar, onGuardar, onClose }) {
+const FORMAS = [["fechas", "Por fechas"], ["dia", "Hasta un día"], ["anotada", "Sin suspensión"]];
+const AYUDA_CLASE = {
+  directivo: "Vale para todo el club. El día de la expulsión ya no puede dirigir ninguna otra categoría, y esa fecha no descuenta: se cuentan desde la siguiente.",
+  publico: "Vale para todo el club. Se cuenta desde la fecha siguiente.",
+  club: "Vale para todo el club. Se cuenta desde la fecha siguiente. Los puntos se descuentan aparte, en Tablas.",
+};
+function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, editar, notas, nota, onGuardar, onClose }) {
+  const [clase,     setClase]     = useState(claseDe(editar));
+  const [nombreD,   setNombreD]   = useState(claseDe(editar) === "directivo" ? editar.jugadorNombre : "");
+  const [cargo,     setCargo]     = useState(editar?.cargo || CARGOS[0]);
+  const [dniD,      setDniD]      = useState(nota?.dni || "");
+  const [clubSel,   setClubSel]   = useState(editar?.clubId || "");
+  const [enCat,     setEnCat]     = useState(editar?.enCategoriaId || "");
+  const [modo,      setModo]      = useState(editar?.modo || "fechas");
+  const [hastaDia,  setHastaDia]  = useState(editar?.hastaDia || "");
+  const [obs,       setObs]       = useState(nota?.observaciones || "");
+  const delClub = clase !== "jugador";
   const desde = editar
     ? { docId: editar.jugadorDocId, nombre: editar.jugadorNombre, clubId: editar.clubId, clubNombre: editar.clubNombre, catId: editar.categoriaId }
     : inicial ? { docId: inicial.jugadorId, nombre: inicial.nombre, clubId: inicial.clubId, clubNombre: inicial.clubNombre, catId: inicial.catId } : null;
@@ -390,28 +450,44 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
   }, [buscar, jugadores]);
 
   const fs = Math.max(0, parseInt(fechaSan) || 0), cn = Math.max(1, parseInt(cant) || 1);
-  const est = jugador ? calcularSuspension(partidos, { clubId: jugador.clubId, categoriaId: catId, fechaSancion: fs, cantidadFechas: cn }) : null;
-  const diaVuelve = est && jugador ? diaDe(partidos, { clubId: jugador.clubId, categoriaId: catId }, est.vuelve) : "";
+  const quien = { clase, clubId: delClub ? clubSel : jugador?.clubId, categoriaId: delClub ? "" : catId };
+  const listo = (delClub ? !!clubSel && (clase !== "directivo" || !!nombreD.trim()) : !!jugador) && (modo !== "dia" || !!hastaDia);
+  const est = quien.clubId ? calcularSuspension(partidos, { ...quien, fechaSancion: fs, cantidadFechas: cn, ...(modo === "fechas" ? {} : { modo, hastaDia }) }) : null;
+  const diaVuelve = est && !est.modo ? diaDe(partidos, quien, est.vuelve) : "";
   const club = id => clubes.find(c => c.docId === id)?.nombre || "";
 
   async function guardar() {
-    if (!jugador) return;
+    if (!listo) return;
     setGuardando(true); setError("");
     try {
       const datos = {
-        categoriaId: catId, categoriaNombre: categorias.find(c => c.docId === catId)?.nombre || "",
-        fechaSancion: fs, cantidadFechas: cn, fechaVuelve: est.vuelve, motivo: motivo.trim(),
+        categoriaId: quien.categoriaId, categoriaNombre: categorias.find(c => c.docId === quien.categoriaId)?.nombre || "",
+        fechaSancion: fs, cantidadFechas: modo === "fechas" ? cn : 0, fechaVuelve: est.vuelve, motivo: motivo.trim(),
+        ...(modo !== "fechas" || editar?.modo ? { modo: modo === "fechas" ? "" : modo, hastaDia: modo === "dia" ? hastaDia : "" } : {}),
+        ...(delClub ? {
+          clase, cargo: clase === "directivo" ? cargo : "",
+          jugadorNombre: clase === "directivo" ? nombreD.trim() : CLASES[clase].nombre,
+          clubId: clubSel, clubNombre: club(clubSel) || editar?.clubNombre || "",
+          enCategoriaId: enCat, enCategoriaNombre: categorias.find(c => c.docId === enCat)?.nombre || "",
+        } : {}),
       };
+      let id = editar?.docId;
       if (editar) {
         await updateDoc(doc(zonaRef, "suspensiones", editar.docId), datos);
       } else {
-        await addDoc(collection(zonaRef, "suspensiones"), {
+        ({ id } = await addDoc(collection(zonaRef, "suspensiones"), {
+          ...(delClub ? {} : {
+            jugadorDocId: jugador.docId || "", jugadorDni: jugador.dni || "", jugadorNombre: jugador.nombre,
+            clubId: jugador.clubId || "", clubNombre: jugador.clubNombre || club(jugador.clubId),
+          }),
           ...datos,
-          jugadorDocId: jugador.docId || "", jugadorDni: jugador.dni || "", jugadorNombre: jugador.nombre,
-          clubId: jugador.clubId || "", clubNombre: jugador.clubNombre || club(jugador.clubId),
           cumplida: false, creadoEn: ahora(),
           ...(inicial ? { origen: { clave: inicial.clave, tipo: inicial.origenTipo } } : {}),
-        });
+        }));
+      }
+      const privado = { ligaId, competenciaId: zonaRef.parent.parent.id, observaciones: obs.trim(), dni: clase === "directivo" ? dniD.trim() : "" };
+      if (privado.observaciones || privado.dni || nota) {
+        await guardarNota(id, privado, !!nota).catch(() => window.alert("La sanción se guardó, pero no las observaciones internas ni el DNI. Probá de nuevo editándola."));
       }
       onGuardar();
     } catch (e) {
@@ -422,7 +498,34 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
 
   return (
     <Modal titulo={editar ? "Editar sanción" : "Nueva sanción"} onClose={onClose}>
-      {jugador ? (
+      {!fijo && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+          {Object.entries(CLASES).map(([id, k]) => (
+            <button key={id} onClick={() => setClase(id)} style={{ background: clase === id ? "#1a3a2a" : "#f0fdf4", color: clase === id ? "#4ade80" : "#374151", border: clase === id ? "1px solid #1a3a2a" : "1px solid #d1fae5", borderRadius: 10, padding: "8px 2px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+              <div style={{ fontSize: 16, lineHeight: 1.3 }}><Ic n={k.icono} /></div>{k.nombre}
+            </button>
+          ))}
+        </div>
+      )}
+      {delClub ? (
+        <>
+          {clase === "directivo" && (
+            <>
+              <Campo label="Apellido y nombre"><InputAdmin autoFocus={!editar} placeholder="Ej: Pérez, Juan" value={nombreD} onChange={e => setNombreD(e.target.value)} /></Campo>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <Campo label="Cargo"><SelectAdmin value={cargo} onChange={e => setCargo(e.target.value)}>{CARGOS.map(x => <option key={x}>{x}</option>)}</SelectAdmin></Campo>
+                <Campo label="DNI (opcional)"><InputAdmin inputMode="numeric" value={dniD} disabled={!notas} onChange={e => setDniD(e.target.value)} /></Campo>
+              </div>
+            </>
+          )}
+          <Campo label="Club">
+            <SelectAdmin aria-label="Club sancionado" value={clubSel} onChange={e => setClubSel(e.target.value)}>
+              <option value="">Elegí el club...</option>
+              {[...clubes].sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "")).map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
+            </SelectAdmin>
+          </Campo>
+        </>
+      ) : jugador ? (
         <div style={{ background: "#f0fdf4", borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 14, color: "#111827" }}>{jugador.nombre}</div>
@@ -447,35 +550,49 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
         </Campo>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-        <Campo label="Categoría">
-          <SelectAdmin value={catId} onChange={e => setCatId(e.target.value)} disabled={!!inicial}>
+      <div style={{ display: "flex", gap: 6 }}>
+        {FORMAS.map(([id, txt]) => (
+          <button key={id} onClick={() => setModo(id)} style={{ flex: 1, background: modo === id ? "#1a3a2a" : "#f0fdf4", color: modo === id ? "#4ade80" : "#374151", border: modo === id ? "1px solid #1a3a2a" : "1px solid #d1fae5", borderRadius: 10, padding: "8px 4px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>{txt}</button>
+        ))}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: modo === "anotada" ? "1fr 1fr" : "1fr 1fr 1fr", gap: 10, alignItems: "end" }}>
+        <Campo label={delClub ? "En qué categoría fue" : "Categoría"}>
+          <SelectAdmin aria-label="Categoría de la sanción" value={delClub ? enCat : catId} onChange={e => (delClub ? setEnCat : setCatId)(e.target.value)} disabled={!!inicial}>
+            {delClub && <option value="">Sin especificar</option>}
             {categorias.map(c => <option key={c.docId} value={c.docId}>{c.nombre}</option>)}
           </SelectAdmin>
         </Campo>
         <Campo label="Sancionado en la fecha">
-          {esJornadaPO(fs) && jugador
-            ? <div style={{ padding: "10px 4px", fontSize: 13, fontWeight: 600, color: "#374151" }}>{nombreFecha(partidos, { clubId: jugador.clubId, categoriaId: catId }, fs)}</div>
+          {esJornadaPO(fs) && quien.clubId
+            ? <div style={{ padding: "10px 4px", fontSize: 13, fontWeight: 600, color: "#374151" }}>{nombreFecha(partidos, quien, fs)}</div>
             : <InputAdmin type="number" min="1" value={fechaSan} onChange={e => setFechaSan(e.target.value)} />}
         </Campo>
-        <Campo label="Fechas de suspensión">
+        {modo === "fechas" && <Campo label="Fechas de suspensión">
           <InputAdmin type="number" min="1" value={cant} onChange={e => setCant(e.target.value)} />
-        </Campo>
+        </Campo>}
+        {modo === "dia" && <Campo label="Hasta el día (inclusive)">
+          <InputAdmin type="date" aria-label="Hasta el día" value={hastaDia} onChange={e => setHastaDia(e.target.value)} style={{ padding: "9px 6px" }} />
+        </Campo>}
       </div>
-      <Campo label="Motivo (opcional)">
-        <InputAdmin placeholder="Ej: agresión al árbitro" value={motivo} onChange={e => setMotivo(e.target.value)} />
+      <Campo label={delClub ? "Motivo (se ve en el sitio si mostrás este tipo)" : "Motivo (opcional)"}>
+        <InputAdmin aria-label="Motivo" placeholder={clase === "publico" ? "Ej: público expulsado por insultos" : "Ej: agresión al árbitro"} value={motivo} onChange={e => setMotivo(e.target.value)} />
       </Campo>
+      <Campo label="Observaciones internas (nunca se ven en el sitio)">
+        {notas ? <textarea aria-label="Observaciones internas" rows={2} value={obs} onChange={e => setObs(e.target.value)} style={{ border: "1px solid #d1fae5", borderRadius: 10, padding: "10px 12px", fontSize: 14, fontFamily: "inherit", color: "#111827", outline: "none", background: "#f0fdf4", width: "100%", boxSizing: "border-box", resize: "vertical" }} />
+          : <div style={{ fontSize: 12, color: "#b45309" }}>No se pudieron leer las observaciones. Recargá la página para cargarlas.</div>}
+      </Campo>
+      {delClub && <div style={{ fontSize: 11, color: "#6b7280", lineHeight: 1.5 }}>{AYUDA_CLASE[clase]}</div>}
 
-      {est && (
+      {est && !est.modo && (
         <div style={{ background: "#f0fdf4", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "#166534", lineHeight: 1.5 }}>
-          {est.fechas.length > 0 && <div>No juega: <b>{textoFechas(est.fechas, j => nombreFecha(partidos, { clubId: jugador.clubId, categoriaId: catId }, j))}</b>{!est.sinFixture && !est.fechas.some(esJornadaPO) && est.fechas[est.fechas.length - 1] - fs > est.fechas.length ? " (se saltea la fecha libre)" : ""}</div>}
+          {est.fechas.length > 0 && <div>{clase === "directivo" ? "No dirige" : delClub ? "Cumple en" : "No juega"}: <b>{textoFechas(est.fechas, j => nombreFecha(partidos, quien, j))}</b>{!est.sinFixture && !est.fechas.some(esJornadaPO) && est.fechas[est.fechas.length - 1] - fs > est.fechas.length ? " (se saltea la fecha libre)" : ""}</div>}
           {est.completa || est.sinFixture
-            ? <div>Vuelve a jugar en {esJornadaPO(est.vuelve) ? "" : "la "}<b>{nombreFecha(partidos, { clubId: jugador.clubId, categoriaId: catId }, est.vuelve)}</b>{diaVuelve ? ` (${fechaCorta(diaVuelve)})` : ""}</div>
+            ? <div>{clase === "directivo" ? "Vuelve a dirigir" : delClub ? "Ya no corre" : "Vuelve a jugar"} en {esJornadaPO(est.vuelve) ? "" : "la "}<b>{nombreFecha(partidos, quien, est.vuelve)}</b>{diaVuelve ? ` (${fechaCorta(diaVuelve)})` : ""}</div>
             : <div style={{ color: "#b45309" }}>Su club no tiene más partidos cargados: le {est.fechas.length === cn - 1 ? "queda 1 fecha" : `quedan ${cn - est.fechas.length} fechas`} para lo que juegue después.</div>}
         </div>
       )}
       {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
-      <BtnPrimary onClick={guardar} disabled={!jugador || guardando} fullWidth>{guardando ? "Guardando..." : editar ? "Guardar cambios" : "Guardar sanción"}</BtnPrimary>
+      <BtnPrimary onClick={guardar} disabled={!listo || guardando} fullWidth>{guardando ? "Guardando..." : editar ? "Guardar cambios" : "Guardar sanción"}</BtnPrimary>
     </Modal>
   );
 }

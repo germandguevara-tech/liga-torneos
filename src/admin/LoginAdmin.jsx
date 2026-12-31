@@ -3,6 +3,7 @@ import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../firebase";
 import { useNavigate } from "react-router-dom";
 import { emailParaIngresar } from "./permisos";
+import CampoClave from "./CampoClave";
 
 export default function LoginAdmin() {
   const [email, setEmail] = useState("");
@@ -57,8 +58,8 @@ export default function LoginAdmin() {
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label style={{ fontSize: 12, fontWeight: 600, color: "#374151" }}>Contraseña</label>
-            <input
-              type="password" value={password} onChange={e => setPassword(e.target.value)}
+            <CampoClave
+              value={password} onChange={e => setPassword(e.target.value)}
               required autoComplete="current-password" placeholder="••••••••"
               style={{ border: "1px solid #d1fae5", borderRadius: 10, padding: "10px 12px", fontSize: 14, color: "#111827", outline: "none", background: "#f0fdf4" }}
             />

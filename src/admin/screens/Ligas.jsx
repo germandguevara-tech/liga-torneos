@@ -4,6 +4,7 @@ import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { usePermisos, tieneAlgo } from "../permisos";
 import BorrarModal from "../BorrarModal";
+import PasarPrivados from "../PasarPrivados";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
 import { Ic } from "../../Icono";
 
@@ -381,6 +382,7 @@ export default function Ligas({ onSeleccionar }) {
           <div style={{ fontSize: 12, color: "#6b7280", marginTop: -4 }}>
             En el panel se ven siempre. La tabla de goleadores y los sancionados se prenden y apagan en las Reglas de cada zona.
           </div>
+          {modal === "editar" && <PasarPrivados ligaId={ligaEdit.docId} />}
 
           {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
           <BtnPrimary onClick={modal === "editar" ? editar : crear} disabled={guardando} fullWidth>

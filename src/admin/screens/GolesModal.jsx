@@ -6,11 +6,12 @@
 // muestra aparte y se vuelve a guardar tal cual: nunca se pierde en silencio.
 // "Gol en contra": equipo = el equipo al que le suma el gol (enContra: true). No es un jugador.
 import { useState, useEffect, useContext } from "react";
-import { collection, getDocs, updateDoc, addDoc, query, where } from "firebase/firestore";
+import { collection, doc, getDocs, updateDoc, query, where, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { Modal, BtnPrimary, Campo, InputAdmin, Spinner } from "../AdminUI";
 import { useReglasZona } from "../reglasZona";
+import { buscarPorDni as fichasDelDni, crearEnLote } from "../jugadoresPrivado";
 import { usePuedeAca, CompetenciaActualContext } from "../permisos";
 import { Ic } from "../../Icono";
 
@@ -180,23 +181,29 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
     setBuscando(equipo);
     setErrorDni(prev => ({ ...prev, [equipo]: "" }));
     try {
-      const snap = await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("dni", "==", valor)));
+      // Lo busca el servidor: quien carga goles no puede ver los DNI
+      const fichas = await fichasDelDni(ligaId, valor);
       setDni(prev => ({ ...prev, [equipo]: "" }));
-      if (snap.empty) {
+      if (!fichas.length) {
         setFormNuevoJug({ side: equipo, apellido: "", nombre: "", dni: valor, fechaNac: "", fotoFile: null, fotoPreview: "" });
         return;
       }
-      const data = snap.docs[0].data();
-      if (data.clubId !== (equipo === "local" ? partido.localId : partido.visitanteId)) {
+      // Puede tener una ficha por torneo: vale la de este club (y si está, la de esta categoría)
+      const clubId = equipo === "local" ? partido.localId : partido.visitanteId;
+      const delClub = fichas.filter(f => f.clubId === clubId);
+      const data = delClub.find(f => f.categoriaId === catId) || delClub[0];
+      if (!data) {
         setErrorDni(prev => ({ ...prev, [equipo]: "El jugador pertenece a otro club y no puede agregarse como refuerzo." }));
         return;
       }
       const esRef = catId && data.categoriaId !== catId;
-      agregarALista(equipo, { docId: snap.docs[0].id, ...data, ...(esRef ? { esRefuerzo: true } : {}) });
+      agregarALista(equipo, { ...data, ...(esRef ? { esRefuerzo: true } : {}) });
       if (esRef) {
-        setRefuerzos(prev => prev.some(r => r.docId === snap.docs[0].id) ? prev
-          : [...prev, { docId: snap.docs[0].id, apellido: data.apellido, nombre: data.nombre, side: equipo }]);
+        setRefuerzos(prev => prev.some(r => r.docId === data.docId) ? prev
+          : [...prev, { docId: data.docId, apellido: data.apellido, nombre: data.nombre, side: equipo }]);
       }
+    } catch (e) {
+      setErrorDni(prev => ({ ...prev, [equipo]: "No se pudo buscar: " + e.message }));
     } finally {
       setBuscando("");
     }
@@ -219,7 +226,10 @@ export function GolesModal({ partido, clubes, ligaId, catId, onGuardar, onClose 
         // la competencia del jugador (las reglas la piden a quien está limitado a ciertas competencias)
         ...(compActual ? { competenciaId: compActual.competenciaId, temporadaId: compActual.temporadaId } : {}),
       };
-      const newRef = await addDoc(collection(db, "ligas", ligaId, "jugadores"), nuevo);
+      const newRef = doc(collection(db, "ligas", ligaId, "jugadores"));
+      const lote = writeBatch(db);
+      crearEnLote(lote, newRef, ligaId, nuevo);
+      await lote.commit();
       if (formNuevoJug.fotoFile) {
         try {
           const storRef = ref(storage, `jugadores/${ligaId}/${newRef.id}`);

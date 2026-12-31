@@ -9,6 +9,7 @@
 
 import { collection, doc, getDocs, query, where, writeBatch } from "firebase/firestore";
 import { db } from "../../firebase";
+import { leerPrivados, conPrivado, crearEnLote } from "../jugadoresPrivado";
 
 const TOPE_LOTE = 450; // Firestore acepta hasta 500 escrituras por lote
 
@@ -121,17 +122,19 @@ export async function copiarCompetencia({ ligaId, temporadaNuevaId, origen, opci
   // Jugadores: misma categoría y club (con los IDs nuevos); los de categorías sacadas no pasan
   let jugadores = 0;
   if (opciones.jugadores) {
+    // El DNI y el nacimiento están aparte; personaId se conserva: es la misma persona
+    const privados = await leerPrivados(ligaId, origen.competencia.docId);
     for (const j of datos.jugadores) {
       if (j.categoriaId && !mapaCats.has(j.categoriaId)) continue;
       if (j.clubId && !mapaClubes.has(j.clubId)) continue;
-      escrituras.push([doc(collection(ligaRef, "jugadores")), {
-        ...sinId(j),
+      crearEnLote({ set: (ref, d) => escrituras.push([ref, d]) }, doc(collection(ligaRef, "jugadores")), ligaId, {
+        ...sinId(conPrivado(j, privados)),
         competenciaId: compNueva.id,
         temporadaId: temporadaNuevaId,
         clubId: j.clubId ? mapaClubes.get(j.clubId) : (j.clubId ?? null),
         categoriaId: j.categoriaId ? mapaCats.get(j.categoriaId) : (j.categoriaId ?? ""),
         zonaId: j.zonaId && mapaZonas.has(j.zonaId) ? mapaZonas.get(j.zonaId) : "",
-      }]);
+      });
       jugadores++;
     }
   }

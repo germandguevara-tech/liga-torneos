@@ -1,6 +1,6 @@
 // Historial de un jugador en los torneos de la liga (goles y tarjetas de cada uno).
 //
-// - Lo reconoce por DNI: puede tener una ficha distinta en cada torneo o temporada.
+// - Lo reconoce por su personaId (ver admin/jugadoresPrivado.js): puede tener una ficha distinta en cada torneo o temporada.
 // - Mira los torneos de sus fichas, solo las zonas publicadas donde está su club y en su
 //   categoría. Usa el resumen de partidos (una lectura por categoría), y se busca recién al
 //   abrir la ficha.
@@ -22,8 +22,7 @@ const publicada = z => z.tipo === "elim_club" ? !!z.playoffPublicado : !!z.publi
 // (zonaId null en las tablas que suman varias zonas). Devuelve las filas con algo cargado:
 // [{ id, esActual, torneo, temporada, categoria, club, goles, amarilla, azul, roja }]
 export async function historialJugador({ ligaId, jugador, actual }) {
-  const dni = jugador.dni ? String(jugador.dni).trim() : "";
-  const fichas = dni ? (await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("dni", "==", jugador.dni)))).docs.map(d => ({ docId: d.id, ...d.data() })) : [];
+  const fichas = jugador.personaId ? (await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("personaId", "==", jugador.personaId)))).docs.map(d => ({ docId: d.id, ...d.data() })) : [];
   if (!fichas.some(f => f.docId === jugador.docId)) fichas.push(jugador);
 
   const torneos = new Map();   // "temporada/competencia" → fichas

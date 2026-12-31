@@ -3,9 +3,9 @@
 // - Cuenta solo a los jugadores de los clubes de la zona (en un interzonal no suma el rival
 //   de la otra zona). Los goles en contra no son de nadie.
 // - Si en Reglas se eligió "Sumar los goles de otros torneos", a cada jugador (reconocido por
-//   DNI) se le suman sus goles en esos torneos, en la categoría del mismo nombre. Un mismo
+//   su personaId) se le suman sus goles en esos torneos, en la categoría del mismo nombre. Un mismo
 //   partido no se cuenta dos veces (los interzonales están en las dos zonas).
-import { datosDeOtrasZonas, dnisDe } from "../admin/sanciones";
+import { datosDeOtrasZonas, personasDe } from "../admin/sanciones";
 
 export const normalTxt = t => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
@@ -14,7 +14,7 @@ export const puestos = (lista, valor) => lista.map((x, i) => (i > 0 && valor(x) 
   .reduce((acc, n, i) => [...acc, n ?? acc[i - 1]], []);
 
 // Los goles de otros torneos, en las categorías nombradas (null si no hay torneos elegidos)
-// Devuelve { dnis: Map, goles: [{ dni, docId, cantidad, zonaNombre, categoria }] }
+// Devuelve { personas: Map, goles: [{ persona, docId, cantidad, zonaNombre, categoria }] }
 export async function golesDeOtrosTorneos({ ligaId, rutas, partidos, categorias }) {
   if (!rutas?.length || !ligaId) return null;
   const nombres = new Set(categorias.map(normalTxt));
@@ -27,8 +27,8 @@ export async function golesDeOtrosTorneos({ ligaId, rutas, partidos, categorias 
         .map(g => ({ jugadorId: g.jugadorId, docId: `${p.catId}/${p.docId}`, cantidad: g.cantidad || 1, zonaNombre: z.nombre, categoria: normalTxt(nombre.get(p.catId)) })));
   });
   const propios = partidos.flatMap(p => (p.goles || []).map(g => g.jugadorId));
-  const dnis = await dnisDe(ligaId, [...propios, ...goles.map(g => g.jugadorId)]);
-  return { dnis, goles: goles.map(g => ({ ...g, dni: dnis.get(g.jugadorId) })).filter(g => g.dni) };
+  const personas = await personasDe(ligaId, [...propios, ...goles.map(g => g.jugadorId)]);
+  return { personas, goles: goles.map(g => ({ ...g, persona: personas.get(g.jugadorId) })).filter(g => g.persona) };
 }
 
 // partidos: los de UNA categoría. Devuelve los goleadores ordenados, con aca, otros y total
@@ -51,10 +51,10 @@ export function calcularGoleadores({ partidos, clubes, externos, categoria }) {
     const cat = normalTxt(categoria);
     const deLaCategoria = externos.goles.filter(g => g.categoria === cat);
     for (const j of Object.values(mapa)) {
-      const dni = j.jugadorId && externos.dnis.get(j.jugadorId);
-      if (!dni) continue;
+      const persona = j.jugadorId && externos.personas.get(j.jugadorId);
+      if (!persona) continue;
       for (const g of deLaCategoria) {
-        if (g.dni !== dni || j.partidos.has(g.docId)) continue;
+        if (g.persona !== persona || j.partidos.has(g.docId)) continue;
         j.partidos.add(g.docId);
         j.otros += g.cantidad;
         j.deDonde.set(g.zonaNombre, (j.deDonde.get(g.zonaNombre) || 0) + g.cantidad);

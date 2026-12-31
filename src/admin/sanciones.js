@@ -178,19 +178,19 @@ export async function datosDeOtrasZonas(ligaId, rutas, opciones = {}) {
   }));
 }
 
-// DNI de cada jugador (por id), para reconocerlo en otro torneo
-export async function dnisDe(ligaId, ids) {
+// Número de persona de cada ficha (por id), para reconocer al jugador en otro torneo
+export async function personasDe(ligaId, ids) {
   const unicos = [...new Set(ids.filter(Boolean))];
   const m = new Map();
   for (let i = 0; i < unicos.length; i += 30) {
     const s = await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where(documentId(), "in", unicos.slice(i, i + 30)))).catch(() => null);
-    s?.docs.forEach(d => { if (d.data().dni) m.set(d.id, String(d.data().dni).trim()); });
+    s?.docs.forEach(d => { if (d.data().personaId) m.set(d.id, d.data().personaId); });
   }
   return m;
 }
 
-// Clave para sumar amarillas entre torneos: DNI + nombre de la categoría
-export const claveAcumulada = (t, dni, nombreCat) => dni ? `dni:${dni}|${normal(nombreCat)}` : `${t.catId}|${t.clave}`;
+// Clave para sumar amarillas entre torneos: persona + nombre de la categoría
+export const claveAcumulada = (t, persona, nombreCat) => persona ? `persona:${persona}|${normal(nombreCat)}` : `${t.catId}|${t.clave}`;
 
 // Rojas y amarillas acumuladas que todavía no tienen sanción.
 // reglas: { usaAcumAmarillas, amarillasCada, amarillasFechas, amarillasPlayoffDeCero }

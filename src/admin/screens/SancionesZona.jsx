@@ -12,10 +12,11 @@ import { useAncho } from "./TablasZona";
 import {
   partidosDeZona, tarjetasDe, calcularSuspension, textoFechas, pendientesDeSancion,
   resumenPorJugador, exportarTarjetasExcel, nombreFecha, esJornadaPO,
-  datosDeOtrasZonas, dnisDe, claveAcumulada, sancionesSinTerminar,
+  datosDeOtrasZonas, personasDe, claveAcumulada, sancionesSinTerminar,
   CLASES, CARGOS, claseDe, cargoDe, esDeTodoElClub,
 } from "../sanciones";
 import { leerNotas, guardarNota, borrarNota } from "../notasSanciones";
+import { leerPrivados, conPrivado } from "../jugadoresPrivado";
 import { leerDirectivos, norm as normDir } from "../directivos";
 import LibroSanciones from "./LibroSanciones";
 import { Ic } from "../../Icono";
@@ -48,7 +49,7 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
   const [partidos,     setPartidos]     = useState([]);
   const [suspensiones, setSuspensiones] = useState([]);
   const [otras,        setOtras]        = useState([]);        // otros torneos que suman amarillas
-  const [dnis,         setDnis]         = useState(new Map());
+  const [personas,     setPersonas]     = useState(new Map());
   const [pasando,      setPasando]      = useState("");
   const [cargando,     setCargando]     = useState(true);
   const [modal,        setModal]        = useState(null);   // { inicial?, editar? }
@@ -87,7 +88,7 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
       const oz = reglas.amarillasZonas?.length ? await datosDeOtrasZonas(ligaId, reglas.amarillasZonas) : [];
       const ids = oz.length ? [...ps, ...oz.flatMap(z => z.partidos)].flatMap(p => (p.tarjetas || []).map(t => t.jugadorId))
         .concat(oz.flatMap(z => z.suspensiones.map(s => s.jugadorDocId))) : [];
-      setDnis(oz.length ? await dnisDe(ligaId, ids) : new Map());
+      setPersonas(oz.length ? await personasDe(ligaId, ids) : new Map());
       setOtras(oz);
       setPartidos(ps);
       setSuspensiones(items);
@@ -99,12 +100,12 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
 
   const tarjetas = useMemo(() => {
     const ts = tarjetasDe(partidos);
-    return otras.length ? ts.map(t => ({ ...t, claveAcum: claveAcumulada(t, dnis.get(t.jugadorId), nombreCat(t.catId)) })) : ts;
-  }, [partidos, otras, dnis]); // eslint-disable-line react-hooks/exhaustive-deps
+    return otras.length ? ts.map(t => ({ ...t, claveAcum: claveAcumulada(t, personas.get(t.jugadorId), nombreCat(t.catId)) })) : ts;
+  }, [partidos, otras, personas]); // eslint-disable-line react-hooks/exhaustive-deps
   const externas = useMemo(() => otras.flatMap(z => tarjetasDe(z.partidos).map(t => ({
     ...t, zonaNombre: z.nombre,
-    claveAcum: claveAcumulada(t, dnis.get(t.jugadorId), z.categorias.find(c => c.docId === t.catId)?.nombre || ""),
-  }))), [otras, dnis]);
+    claveAcum: claveAcumulada(t, personas.get(t.jugadorId), z.categorias.find(c => c.docId === t.catId)?.nombre || ""),
+  }))), [otras, personas]);
   const pendientes = useMemo(() => pendientesDeSancion(tarjetas, suspensiones, reglas, reglas.usaAcumAmarillas ? externas : []), [tarjetas, suspensiones, reglas, externas]);
   const arrastres = useMemo(() => sancionesSinTerminar(otras, suspensiones), [otras, suspensiones]);
   const amOtras = useMemo(() => {
@@ -120,14 +121,15 @@ export function TabSanciones({ zonaRef, ligaId, clubes, categorias, tipoPlayoff 
       const club = clubes.find(c => c.docId === s.clubId) || clubes.find(c => normal(c.nombre) === normal(s.clubNombre));
       const cat = categorias.find(c => normal(c.nombre) === normal(s.categoriaNombre)) || categorias.find(c => c.docId === s.categoriaId);
       const propio = !esDeTodoElClub(s);
-      const dni = !propio ? "" : s.jugadorDni || dnis.get(s.jugadorDocId) || "";
+      const persona = !propio ? "" : s.jugadorPersona || personas.get(s.jugadorDocId) || "";
       let jugadorDocId = "";
-      if (dni) {
-        const q = await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("dni", "==", dni), where("competenciaId", "==", zonaRef.parent.parent.id))).catch(() => null);
-        jugadorDocId = q?.docs[0]?.id || "";
+      if (persona) {
+        const q = await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("personaId", "==", persona), where("competenciaId", "==", zonaRef.parent.parent.id))).catch(() => null);
+        // Si juega en más de una categoría, la ficha de la categoría de la sanción
+        jugadorDocId = (q?.docs.find(d => d.data().categoriaId === cat?.docId) || q?.docs[0])?.id || "";
       }
       await addDoc(susCol, {
-        jugadorDocId, jugadorDni: dni, jugadorNombre: s.jugadorNombre,
+        jugadorDocId, jugadorPersona: persona, jugadorNombre: s.jugadorNombre,
         clubId: club?.docId || "", clubNombre: club?.nombre || s.clubNombre,
         categoriaId: propio ? cat?.docId || "" : "", categoriaNombre: propio ? cat?.nombre || s.categoriaNombre : "",
         ...(propio ? {} : { clase: claseDe(s), cargo: s.cargo || "" }),
@@ -441,8 +443,11 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
     if (fijo) return;
     const compId = zonaRef.parent.parent.id;
     const ids = new Set(clubes.map(c => c.docId));
-    getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("competenciaId", "==", compId)))
-      .then(s => setJugadores(s.docs.map(d => ({ docId: d.id, ...d.data() })).filter(j => ids.has(j.clubId))))
+    Promise.all([
+      getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("competenciaId", "==", compId))),
+      leerPrivados(ligaId, compId).catch(() => null),
+    ])
+      .then(([s, privados]) => setJugadores(s.docs.map(d => conPrivado({ docId: d.id, ...d.data() }, privados)).filter(j => ids.has(j.clubId))))
       .catch(e => { setJugadores([]); setError("No se pudieron leer los jugadores: " + e.message); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -500,7 +505,7 @@ function ModalSancion({ zonaRef, ligaId, clubes, categorias, partidos, inicial, 
       } else {
         ({ id } = await addDoc(collection(zonaRef, "suspensiones"), {
           ...(delClub ? {} : {
-            jugadorDocId: jugador.docId || "", jugadorDni: jugador.dni || "", jugadorNombre: jugador.nombre,
+            jugadorDocId: jugador.docId || "", jugadorNombre: jugador.nombre,
             clubId: jugador.clubId || "", clubNombre: jugador.clubNombre || club(jugador.clubId),
           }),
           ...datos,

@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo } from "react";
-import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, query, where, writeBatch } from "firebase/firestore";
+import { collection, getDocs, doc, updateDoc, deleteDoc, query, where, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { HeaderAdmin, Card, Modal, BtnPrimary, Campo, InputAdmin, SelectAdmin, SeccionLabel, EmptyState, Spinner } from "../AdminUI";
+import { leerPrivados, conPrivado, crearEnLote, cambiarEnLote } from "../jugadoresPrivado";
 import { Ic } from "../../Icono";
 
 // ── Avatar jugador ────────────────────────────────────────────────────────────
@@ -279,24 +280,27 @@ export default function JugadoresAdmin({ liga, temporada, competencia, onBack })
   const [seleccionados, setSeleccionados] = useState(new Set());
   const [confirmBorrarSel, setConfirmBorrarSel] = useState(false);
   const [borrandoSel,  setBorrandoSel]  = useState(false);
+  const [sinDni,       setSinDni]       = useState(false);   // no se pudieron leer los DNI
 
   const ligaRef = doc(db, "ligas", liga.docId);
   const compRef = doc(db, "ligas", liga.docId, "temporadas", temporada.docId, "competencias", competencia.docId);
 
   async function cargarTodo() {
     setCargando(true);
-    const [zonasSnap, clubesSnap, catsSnap, jugSnap] = await Promise.all([
+    const [zonasSnap, clubesSnap, catsSnap, jugSnap, privados] = await Promise.all([
       getDocs(collection(compRef, "zonas")),
       getDocs(collection(compRef, "clubes")),
       getDocs(collection(compRef, "categorias")),
       getDocs(query(collection(ligaRef, "jugadores"), where("competenciaId", "==", competencia.docId))),
+      leerPrivados(liga.docId, competencia.docId).catch(() => null),
     ]);
+    setSinDni(!privados);
     setZonas(zonasSnap.docs.map(d => ({ docId: d.id, ...d.data() })));
     setAllClubes(clubesSnap.docs.map(d => ({ docId: d.id, ...d.data() })));
     const cats = catsSnap.docs.map(d => ({ docId: d.id, ...d.data() }));
     cats.sort((a, b) => a.nombre.localeCompare(b.nombre));
     setAllCats(cats);
-    setJugadores(jugSnap.docs.map(d => ({ docId: d.id, ...d.data() })));
+    setJugadores(jugSnap.docs.map(d => conPrivado({ docId: d.id, ...d.data() }, privados)));
     setCargando(false);
   }
 
@@ -367,6 +371,7 @@ export default function JugadoresAdmin({ liga, temporada, competencia, onBack })
   }
 
   async function guardarJugador({ docId, fotoFile, ...datos }) {
+    if (docId && sinDni) throw new Error("no se pudieron leer los DNI. Recargá la página y probá de nuevo");
     if (docId) {
       let fotoUrl = datos.fotoUrl;
       if (fotoFile) {
@@ -374,12 +379,15 @@ export default function JugadoresAdmin({ liga, temporada, competencia, onBack })
         await uploadBytes(storRef, fotoFile);
         fotoUrl = await getDownloadURL(storRef);
       }
-      await updateDoc(doc(ligaRef, "jugadores", docId), { ...datos, fotoUrl });
-      setJugadores(prev => prev.map(j => j.docId === docId ? { docId, ...datos, fotoUrl } : j));
+      const lote = writeBatch(db);
+      cambiarEnLote(lote, doc(ligaRef, "jugadores", docId), liga.docId, competencia.docId, { ...datos, fotoUrl });
+      await lote.commit();
+      setJugadores(prev => prev.map(j => j.docId === docId ? { ...j, ...datos, fotoUrl } : j));
     } else {
-      const newRef = await addDoc(collection(ligaRef, "jugadores"), {
-        ...datos, fotoUrl: "", competenciaId: competencia.docId, temporadaId: temporada.docId,
-      });
+      const newRef = doc(collection(ligaRef, "jugadores"));
+      const lote = writeBatch(db);
+      crearEnLote(lote, newRef, liga.docId, { ...datos, fotoUrl: "", competenciaId: competencia.docId, temporadaId: temporada.docId });
+      await lote.commit();
       let fotoUrl = "";
       if (fotoFile) {
         const storRef = ref(storage, `jugadores/${liga.docId}/${newRef.id}`);
@@ -399,21 +407,23 @@ export default function JugadoresAdmin({ liga, temporada, competencia, onBack })
   }
 
   async function importarJugadores(filas) {
-    const nuevosRef = await Promise.all(
-      filas.map(f => addDoc(collection(ligaRef, "jugadores"), {
-        apellido: f.apellido, nombre: f.nombre, dni: f.dni,
-        fechaNacimiento: f.fechaNacimiento || "", fotoUrl: "",
-        clubId: f.clubId, categoriaId: f.categoriaId, zonaId: f.zonaId,
-        competenciaId: competencia.docId, temporadaId: temporada.docId,
-      }))
-    );
-    const nuevos = filas.map((f, i) => ({
-      docId: nuevosRef[i].id, apellido: f.apellido, nombre: f.nombre, dni: f.dni,
-      fechaNacimiento: f.fechaNacimiento || "", fotoUrl: "",
-      clubId: f.clubId, categoriaId: f.categoriaId, zonaId: f.zonaId,
-      competenciaId: competencia.docId, temporadaId: temporada.docId,
-    }));
-    setJugadores(prev => [...prev, ...nuevos]);
+    // De a 200 (son dos escrituras por jugador). Lo que ya entró se muestra aunque después se corte
+    for (let i = 0; i < filas.length; i += 200) {
+      const lote = writeBatch(db);
+      const nuevos = filas.slice(i, i + 200).map(f => {
+        const ref = doc(collection(ligaRef, "jugadores"));
+        const datos = {
+          apellido: f.apellido, nombre: f.nombre, dni: f.dni,
+          fechaNacimiento: f.fechaNacimiento || "", fotoUrl: "",
+          clubId: f.clubId, categoriaId: f.categoriaId, zonaId: f.zonaId,
+          competenciaId: competencia.docId, temporadaId: temporada.docId,
+        };
+        crearEnLote(lote, ref, liga.docId, datos);
+        return { docId: ref.id, ...datos };
+      });
+      await lote.commit();
+      setJugadores(prev => [...prev, ...nuevos]);
+    }
     setModalExcel(false);
   }
 
@@ -440,6 +450,7 @@ export default function JugadoresAdmin({ liga, temporada, competencia, onBack })
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, maxWidth: 600, margin: "0 auto" }}>
         {cargando ? <Spinner /> : (
           <>
+            {sinDni && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 14px", color: "#dc2626", fontSize: 13 }}>No se pudieron leer los DNI y las fechas de nacimiento. Recargá la página.</div>}
             {tab === "lista" && (
               <>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8 }}>

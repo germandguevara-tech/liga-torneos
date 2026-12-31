@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { collection, getDocs, limit, query } from "firebase/firestore";
 import { Card, EmptyState, Spinner } from "../AdminUI";
 import { CLASES, claseDe, cargoDe, esDeTodoElClub, calcularSuspension, datosDeOtrasZonas, nombreFecha, textoFechas, exportarSancionesExcel } from "../sanciones";
+import { privadosDe } from "../jugadoresPrivado";
 import { Ic } from "../../Icono";
 
 const dia = iso => { if (!iso) return ""; const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
@@ -14,7 +15,7 @@ const ESTADO = {
   anotada:  { nombre: "Anotada",  fondo: "#e0f2fe", color: "#0369a1" },
 };
 
-function filaDe(s, partidos, zona, notas) {
+function filaDe(s, partidos, zona, notas, privados) {
   const est = calcularSuspension(partidos, s);
   const estado = s.cumplida || (!est.sinFixture && est.cumplida) ? "cumplida" : est.modo === "anotada" ? "anotada" : "activa";
   const nom = j => nombreFecha(partidos, s, j);
@@ -26,7 +27,7 @@ function filaDe(s, partidos, zona, notas) {
   return {
     id: zona.id + s.docId, s, clase: claseDe(s), estadoId: estado, zona: zona.nombre, creadoEn: s.creadoEn || 0,
     tipo: CLASES[claseDe(s)].nombre, nombre: s.jugadorNombre || "", cargo: claseDe(s) === "directivo" ? cargoDe(s) : "",
-    dni: n?.dni || s.jugadorDni || "", club: s.clubNombre || "",
+    dni: n?.dni || privados?.get(s.jugadorDocId)?.dni || s.jugadorDni || "", club: s.clubNombre || "",
     categoria: esDeTodoElClub(s) ? "Todo el club" : (s.categoriaNombre || ""),
     fecha: s.origen?.tipo === "arrastre" ? "Otro torneo" : [nom(s.fechaSancion), s.enCategoriaNombre].filter(Boolean).join(" · "),
     sancion, estado: ESTADO[estado].nombre, motivo: s.motivo || "", observaciones: n?.observaciones || "",
@@ -38,6 +39,7 @@ export default function LibroSanciones({ zonaRef, ligaId, suspensiones, partidos
   const [zonas,  setZonas]  = useState(null);     // zonas del torneo
   const [otras,  setOtras]  = useState(null);     // sanciones de las demás zonas (se leen al pedirlas)
   const [todo,   setTodo]   = useState(false);
+  const [privados, setPrivados] = useState(null); // DNI de los jugadores sancionados
   const [clase,  setClase]  = useState("");
   const [club,   setClub]   = useState("");
   const [estado, setEstado] = useState("");
@@ -45,6 +47,12 @@ export default function LibroSanciones({ zonaRef, ligaId, suspensiones, partidos
   useEffect(() => {
     getDocs(zonaRef.parent).then(s => setZonas(s.docs.map(d => ({ id: d.id, ref: d.ref, nombre: d.data().nombre || "" })))).catch(() => setZonas([]));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let vigente = true;
+    privadosDe([...suspensiones, ...(otras || []).flatMap(z => z.suspensiones)].map(s => s.jugadorDocId)).then(m => { if (vigente) setPrivados(m); });
+    return () => { vigente = false; };
+  }, [suspensiones, otras]);
 
   async function verTodo(si) {
     setTodo(si);
@@ -61,10 +69,10 @@ export default function LibroSanciones({ zonaRef, ligaId, suspensiones, partidos
   const filas = useMemo(() => {
     const esta = { id: zonaRef.id, nombre: zonas?.find(z => z.id === zonaRef.id)?.nombre || "" };
     return [
-      ...suspensiones.filter(s => !s.descartada).map(s => filaDe(s, partidos, esta, notas)),
-      ...(todo && otras ? otras.flatMap(z => z.suspensiones.filter(s => !s.descartada).map(s => filaDe(s, z.partidos, z, notas))) : []),
+      ...suspensiones.filter(s => !s.descartada).map(s => filaDe(s, partidos, esta, notas, privados)),
+      ...(todo && otras ? otras.flatMap(z => z.suspensiones.filter(s => !s.descartada).map(s => filaDe(s, z.partidos, z, notas, privados))) : []),
     ].sort((a, b) => b.creadoEn - a.creadoEn);
-  }, [suspensiones, partidos, notas, zonas, otras, todo, zonaRef.id]);
+  }, [suspensiones, partidos, notas, privados, zonas, otras, todo, zonaRef.id]);
 
   if (!zonas) return <Spinner />;
   const clubes = [...new Set(filas.map(f => f.club).filter(Boolean))].sort((a, b) => a.localeCompare(b));

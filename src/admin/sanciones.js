@@ -47,7 +47,7 @@ export async function partidosDeZona(zonaRef, categorias, tipoPlayoff = null, op
   return [...listas.flat(), ...po];
 }
 
-async function partidosPlayOff(zonaRef, categorias, tipoPlayoff, { soloPublicadas = false } = {}) {
+export async function partidosPlayOff(zonaRef, categorias, tipoPlayoff, { soloPublicadas = false } = {}) {
   const out = [];
   async function leer(copasCol, catIds, esModoClub) {
     const copas = await getDocs(copasCol).catch(() => null);

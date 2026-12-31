@@ -20,6 +20,10 @@ let LIGA_ID = import.meta.env.VITE_LIGA_ID || "lifhur";
 export function fijarLiga(id) { LIGA_ID = id; }
 const CFG_DEFAULT = { nombre: "LifHur", color: "#1a3a2a", acento: "#4ade80", suave: "#f0fdf4", logoUrl: null };
 const CfgCtx = createContext(CFG_DEFAULT);
+// Qué se ve de los jugadores (panel: editar liga → Sitio): "no" | "nombre" | "foto".
+// Con "no", los partidos muestran cuántos goles y tarjetas hubo, sin nombres. Goleadores
+// y Sancionados no dependen de esto: se prenden y apagan en Reglas.
+const jugadoresEnSitio = cfg => ["no", "foto"].includes(cfg.jugadores) ? cfg.jugadores : "nombre";
 // Lo que va arriba en la imagen para compartir: zona, torneo y categoría (lo pone VistaZona)
 const CompartirCtx = createContext(null);
 const sombra = "0 1px 6px rgba(0,0,0,0.06)";
@@ -256,7 +260,7 @@ function VistaJugador({ jugador, partidos, clubes, onBack, ancho, arriba, ligaId
     <div>
       <Portada onBack={onBack} arriba={arriba} ancho={ancho}>
         <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 14 }}>
-          {jugador.fotoUrl
+          {jugador.fotoUrl && jugadoresEnSitio(cfg) === "foto"
             ? <img src={jugador.fotoUrl} alt="" style={{ width: foto, height: foto, borderRadius: "50%", objectFit: "cover", border: `3px solid ${cfg.acento}`, background: "#fff", flexShrink: 0 }} />
             : <div style={{ width: foto, height: foto, borderRadius: "50%", background: "#fff", border: `3px solid ${cfg.acento}`, color: cfg.color, fontSize: foto * 0.33, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 {((jugador.apellido?.[0] || "") + (jugador.nombre?.[0] || "")).toUpperCase()}
@@ -372,9 +376,11 @@ const COLOR_TARJETA = { amarilla: "#facc15", azul: "#2563eb", roja: "#dc2626" };
 function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack, ancho, arriba, tabla, onVerPartido, onVerJugador, seccion, setSeccion, posicion }) {
   const cfg = useContext(CfgCtx);
   const [jugadores, setJugadores] = useState([]);
-  const [cargando, setCargando] = useState(true);
+  const verJugadores = jugadoresEnSitio(cfg) !== "no", verFotos = jugadoresEnSitio(cfg) === "foto";
+  const [cargando, setCargando] = useState(verJugadores);
 
   useEffect(() => {
+    if (!verJugadores) return;
     unaVez(partidos, `equipo|${club.docId}`, () => getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("clubId", "==", club.docId))))
       .then(snap => {
         const todos = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
@@ -384,7 +390,7 @@ function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack, ancho, arr
         setCargando(false);
       })
       .catch(() => setCargando(false));
-  }, [club.docId, catId, ligaId, partidos]);
+  }, [club.docId, catId, ligaId, partidos, verJugadores]);
   // Al volver de un jugador o de un partido, queda donde estaba
   useEffect(() => { window.scrollTo(0, posicion.current); }, [club.docId, cargando]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -465,12 +471,14 @@ function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack, ancho, arr
       </Portada>
 
       <div style={{ padding: "12px 14px 18px", display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ display: "flex", background: "rgba(0,0,0,0.06)", borderRadius: 12, padding: 4 }}>
-          {boton("Partidos", "fixture", suyos.length)}
-          {boton("Jugadores", "personas", cargando ? null : jugadores.length)}
-        </div>
+        {verJugadores && (
+          <div style={{ display: "flex", background: "rgba(0,0,0,0.06)", borderRadius: 12, padding: 4 }}>
+            {boton("Partidos", "fixture", suyos.length)}
+            {boton("Jugadores", "personas", cargando ? null : jugadores.length)}
+          </div>
+        )}
 
-        {seccion === "Partidos" && (
+        {(seccion === "Partidos" || !verJugadores) && (
           <>
             {proximo && <div><TituloSeccion>Próximo partido</TituloSeccion><Card>{renglon(proximo, 0, true)}</Card></div>}
             {jugados.length > 0 && <div><TituloSeccion>Jugados</TituloSeccion><Card>{jugados.map((p, i) => renglon(p, i))}</Card></div>}
@@ -484,14 +492,14 @@ function VistaEquipo({ club, ligaId, catId, partidos, clubes, onBack, ancho, arr
           </>
         )}
 
-        {seccion === "Jugadores" && (cargando ? <Spinner /> : jugadores.length === 0 ? vacio("Sin jugadores registrados") : (
+        {seccion === "Jugadores" && verJugadores && (cargando ? <Spinner /> : jugadores.length === 0 ? vacio("Sin jugadores registrados") : (
           <Card style={ancho ? { display: "grid", gridTemplateColumns: "1fr 1fr" } : {}}>
             {jugadores.map((j, i) => {
               const n = numeros.get(j.docId);
               return (
                 <div key={j.docId} onClick={() => onVerJugador(j)}
                   style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 14px", borderTop: i >= (ancho ? 2 : 1) ? "1px solid #f0fdf4" : "none", cursor: "pointer", minWidth: 0 }}>
-                  {j.fotoUrl
+                  {j.fotoUrl && verFotos
                     ? <img src={j.fotoUrl} alt="" loading="lazy" style={{ width: 42, height: 42, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1.5px solid #dcfce7" }} />
                     : <div style={{ width: 42, height: 42, borderRadius: "50%", background: "#4ade8035", border: "1.5px solid #4ade8070", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 13, color: "#1a3a2a", flexShrink: 0 }}>
                         {(j.apellido?.[0] || "").toUpperCase()}{(j.nombre?.[0] || "").toUpperCase()}
@@ -1334,11 +1342,14 @@ function esRefuerzo(item, refuerzos) {
 }
 const hayEventosDe = (lista, equipo) => (lista || []).some(x => x.equipo === equipo);
 
-// Goleadores debajo del resultado: los del local a la izquierda, los del visitante a la derecha
-function GolesPartido({ goles, refuerzos, claro, fs = 13 }) {
+// Goleadores debajo del resultado: los del local a la izquierda, los del visitante a la derecha.
+// total: { local, visitante } del resultado, para cuando no se muestran los nombres
+function GolesPartido({ goles, refuerzos, claro, fs = 13, total }) {
   const cfg = useContext(CfgCtx);
   if (!(goles || []).length) return null;
-  const lado = equipo => goles.filter(g => g.equipo === equipo)
+  const sinNombres = jugadoresEnSitio(cfg) === "no";
+  const cuantos = n => n > 0 ? <div style={{ padding: "2px 0" }}>{n} {n === 1 ? "gol" : "goles"}</div> : null;
+  const lado = equipo => sinNombres ? cuantos(total[equipo]) : goles.filter(g => g.equipo === equipo)
     .sort((a, b) => (a.enContra ? 1 : 0) - (b.enContra ? 1 : 0) || (b.cantidad || 1) - (a.cantidad || 1))
     .map((g, i) => (
       <div key={i} style={{ padding: "2px 0", fontStyle: g.enContra ? "italic" : "normal", opacity: g.enContra ? 0.8 : 1 }}>
@@ -1356,7 +1367,16 @@ function GolesPartido({ goles, refuerzos, claro, fs = 13 }) {
 }
 // Tarjetas: igual que los goles, con la tarjeta del lado del medio
 function TarjetasPartido({ tarjetas, refuerzos, fs = 13 }) {
-  const lado = equipo => tarjetas.filter(t => t.equipo === equipo)
+  const sinNombres = jugadoresEnSitio(useContext(CfgCtx)) === "no";
+  const cuantas = equipo => Object.keys(ORDEN_TARJETA).map(tipo => {
+    const n = tarjetas.filter(t => t.equipo === equipo && t.tipo === tipo).length;
+    return n > 0 && (
+      <div key={tipo} style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", flexDirection: equipo === "local" ? "row-reverse" : "row" }}>
+        <Tarjetita tipo={tipo} tam={14} /><span>{n} {tipo}{n > 1 && (tipo === "azul" ? "es" : "s")}</span>
+      </div>
+    );
+  });
+  const lado = equipo => sinNombres ? cuantas(equipo) : tarjetas.filter(t => t.equipo === equipo)
     .sort((a, b) => (ORDEN_TARJETA[a.tipo] ?? 3) - (ORDEN_TARJETA[b.tipo] ?? 3))
     .map((t, i) => (
       <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", flexDirection: equipo === "local" ? "row-reverse" : "row" }}>
@@ -1440,7 +1460,7 @@ function VistaPartido({ partido, clubes, onBack, ancho, verClub, arriba, tabla, 
         )}
         {normal && (partido.goles || []).length > 0 && (
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,0.14)" }}>
-            <GolesPartido goles={partido.goles} refuerzos={partido.refuerzos} fs={ancho ? 14 : 13} />
+            <GolesPartido goles={partido.goles} refuerzos={partido.refuerzos} fs={ancho ? 14 : 13} total={{ local: partido.golesLocal, visitante: partido.golesVisitante }} />
           </div>
         )}
       </Portada>
@@ -2021,6 +2041,8 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
   const irAClub = c => { posicionClub.current = 0; setSeccionClub("Partidos"); setPartidoSel(null); setGoleadorSel(null); setJugadorSel(null); setClubSel(c); };
   const desdeClub = abrir => x => { posicionClub.current = window.scrollY; abrir(x); };
   const nombreCat = id => categoriasFixture.find(c => c.docId === id)?.nombre || "";
+  // Desde Goleadores se abre la tarjeta del jugador, salvo que la liga no muestre a los jugadores
+  const verGoleador = jugadoresEnSitio(cfg) === "no" ? undefined : setGoleadorSel;
   // La tabla para el puesto y los puntos. Con "Tabla oculta" no se calcula: tampoco se cuentan acá.
   const tablaDe = () => {
     const comun = { pV, pE: zona.puntosPorEmpate ?? 1, criterios: zona.criteriosDesempate };
@@ -2166,7 +2188,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
         )}
         {(esCopaClub || esElimClub) && tab === "Goleadores" && (
           <TabGoleadoresCopaClub zonaRef={zonaRef} zona={zona} categorias={categoriasFixture} ligaId={liga.docId} ancho={ancho}
-            clubes={esCopaClub ? clubes : (clubesTodos.length ? clubesTodos : clubes)} onVerJugador={setGoleadorSel} />
+            clubes={esCopaClub ? clubes : (clubesTodos.length ? clubesTodos : clubes)} onVerJugador={verGoleador} />
         )}
         {esCopaClub && tab === "Sancionados" && <TabSancionados zonaRef={zonaRef} zona={zona} categorias={categoriasFixture} clubes={clubesTodos.length ? clubesTodos : clubes} ancho={ancho} />}
 
@@ -2184,7 +2206,7 @@ function VistaZona({ liga, temporada, competencia, zona, onBack }) {
             {tab === "Llaves" && <TabBracket zonaRef={zonaRef} zona={zona} clubes={clubes} categorias={categorias} />}
             {tab === "Fixture" && <TabFixture partidos={partidos} clubes={clubesTodos.length ? clubesTodos : clubes} onVerPartido={setPartidoSel} ancho={ancho} />}
             {tab === "Fair Play"   && <TabFairPlay partidos={partidos} clubes={clubes} ancho={ancho} />}
-            {tab === "Goleadores"  && <TabGoleadores partidos={partidos} clubes={clubes} zona={zona} ligaId={liga.docId} catNombre={categoriasFixture.find(c => c.docId === catSel)?.nombre || ""} ancho={ancho} onVerJugador={setGoleadorSel} />}
+            {tab === "Goleadores"  && <TabGoleadores partidos={partidos} clubes={clubes} zona={zona} ligaId={liga.docId} catNombre={categoriasFixture.find(c => c.docId === catSel)?.nombre || ""} ancho={ancho} onVerJugador={verGoleador} />}
             {tab === "Vallas"      && <TabVallas partidos={partidos} clubes={clubes} ancho={ancho} />}
             {tab === "Sancionados" && <TabSancionados zonaRef={zonaRef} zona={zona} categorias={categoriasFixture} clubes={clubesTodos.length ? clubesTodos : clubes} ancho={ancho} />}
           </>
@@ -2629,7 +2651,7 @@ function DetallePartidoClubModal({ partido, pierna, clubLocal, clubVisitante, no
             {partido.jugado && partido.wo && !vuelta && <span style={{ display: "inline-block", marginTop: 8, background: "rgba(255,255,255,0.14)", color: cfg.acento, borderRadius: 20, padding: "2px 11px", fontSize: 11, fontWeight: 700 }}>W.O.</span>}
           </Enfrentados>
           {esModoCat && (goles || []).length > 0 && (
-            <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,0.14)" }}><GolesPartido goles={goles} refuerzos={refuerzosModo} /></div>
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,0.14)" }}><GolesPartido goles={goles} refuerzos={refuerzosModo} total={{ local: partido["golesLocal" + suf], visitante: partido["golesVisitante" + suf] }} /></div>
           )}
         </div>
         <div style={{ padding: "14px 14px 20px", display: "flex", flexDirection: "column", gap: 10 }}>
@@ -2647,7 +2669,7 @@ function DetallePartidoClubModal({ partido, pierna, clubLocal, clubVisitante, no
                   <span style={{ fontSize: 20, fontWeight: 800, color: "#111827", whiteSpace: "nowrap" }}>{r.golesLocal ?? 0} - {r.golesVisitante ?? 0}</span>
                   <span style={{ fontSize: 11, color: "#6b7280", textAlign: "right" }}>{r.tienePenales ? `Penales ${r.penalesLocal}-${r.penalesVisitante}` : ""}</span>
                 </div>
-                {conGoles && <div style={{ marginTop: 7 }}><GolesPartido goles={r.goles} refuerzos={r.refuerzos} claro fs={12} /></div>}
+                {conGoles && <div style={{ marginTop: 7 }}><GolesPartido goles={r.goles} refuerzos={r.refuerzos} claro fs={12} total={{ local: r.golesLocal, visitante: r.golesVisitante }} /></div>}
                 {(r.tarjetas || []).length > 0 && <div style={{ marginTop: 7 }}><TarjetasPartido tarjetas={r.tarjetas} refuerzos={r.refuerzos} fs={12} /></div>}
               </Card>
             );
@@ -2771,6 +2793,7 @@ export default function App() {
             acento:  conf.colorAcento                 || CFG_DEFAULT.acento,
             suave:   conf.colorFondo                  || CFG_DEFAULT.suave,
             logoUrl: conf.logoUrl        || d.logoUrl || null,
+            jugadores: d.sitio?.jugadores             || "nombre",
           };
           setCfg(nuevo);
           localStorage.setItem(`${LIGA_ID}-cfg`, JSON.stringify(nuevo));

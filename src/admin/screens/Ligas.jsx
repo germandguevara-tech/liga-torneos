@@ -12,7 +12,13 @@ const COLORES_DEFAULT = { colorPrincipal: "#1a3a2a", colorAcento: "#4ade80", col
 // Sitio de la liga: los dominios que la muestran (un solo proyecto de Vercel sirve todas
 // las ligas y elige por el dominio, ver api/_liga.js) y su nombre al instalarla en el celular.
 // El color del celular es el Principal (header).
-const SITIO_VACIO = { dominios: "", nombreCorto: "" };
+// jugadores: qué se ve de los jugadores en el sitio.
+const SITIO_VACIO = { dominios: "", nombreCorto: "", jugadores: "nombre" };
+const JUGADORES_SITIO = [
+  { id: "no",     titulo: "No se ven",     texto: "Los equipos muestran solo sus partidos, y en cada partido se ve cuántos goles y tarjetas hubo, sin nombres." },
+  { id: "nombre", titulo: "Solo nombre",   texto: "Se ven los nombres, con las iniciales en lugar de la foto." },
+  { id: "foto",   titulo: "Nombre y foto", texto: "Se ven los nombres y las fotos que estén cargadas." },
+];
 function limpiarDominios(texto) {
   return [...new Set(texto.split(/[\s,;]+/)
     .map(d => d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, ""))
@@ -85,6 +91,7 @@ export default function Ligas({ onSeleccionar }) {
       colorFondo:     conf.colorFondo     || COLORES_DEFAULT.colorFondo,
       dominios:       (liga.sitio?.dominios || []).join(", "),
       nombreCorto:    liga.sitio?.nombreCorto || "",
+      jugadores:      liga.sitio?.jugadores || SITIO_VACIO.jugadores,
     });
     setLogoFile(null);
     setLogoPreview(liga.logoUrl || null);
@@ -120,7 +127,7 @@ export default function Ligas({ onSeleccionar }) {
       const otra = ligas.find(l => l.docId !== idLiga && (l.sitio?.dominios || []).includes(d));
       if (otra) return `El dominio ${d} ya es de la liga ${otra.nombre}`;
     }
-    return { dominios, nombreCorto: (form.nombreCorto || "").trim() };
+    return { dominios, nombreCorto: (form.nombreCorto || "").trim(), jugadores: form.jugadores || SITIO_VACIO.jugadores };
   }
 
   async function crear() {
@@ -352,6 +359,27 @@ export default function Ligas({ onSeleccionar }) {
           </Campo>
           <div style={{ fontSize: 12, color: "#6b7280", marginTop: -4 }}>
             El color de la barra del celular es el Principal (header).
+          </div>
+
+          {/* Jugadores en el sitio */}
+          <SeccionLabel>Jugadores en el sitio</SeccionLabel>
+          <div role="radiogroup" aria-label="Jugadores en el sitio" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {JUGADORES_SITIO.map(o => {
+              const elegida = form.jugadores === o.id;
+              return (
+                <label key={o.id} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "10px 12px", borderRadius: 10, cursor: "pointer",
+                  border: `1.5px solid ${elegida ? "#16a34a" : "#dcfce7"}`, background: elegida ? "#f0fdf4" : "#fff" }}>
+                  <input type="radio" name="jugadores-sitio" checked={elegida} onChange={() => setForm(f => ({ ...f, jugadores: o.id }))} style={{ marginTop: 2, accentColor: "#16a34a" }} />
+                  <span>
+                    <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#111827" }}>{o.titulo}</span>
+                    <span style={{ display: "block", fontSize: 12, color: "#6b7280", marginTop: 2 }}>{o.texto}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 12, color: "#6b7280", marginTop: -4 }}>
+            En el panel se ven siempre. La tabla de goleadores y los sancionados se prenden y apagan en las Reglas de cada zona.
           </div>
 
           {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}

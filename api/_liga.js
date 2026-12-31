@@ -48,6 +48,7 @@ function aLiga(docRest) {
       acento: conf.colorAcento || "#4ade80",
       suave: conf.colorFondo || "#f0fdf4",
       logoUrl: conf.logoUrl || d.logoUrl || null,
+      jugadores: sitio.jugadores || "nombre",
     },
   };
 }

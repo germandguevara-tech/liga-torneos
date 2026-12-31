@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { collection, doc, getDocs, writeBatch, query, where, limit } from "firebase/firestore";
 import { db } from "../../firebase";
 import { Card, Spinner, EmptyState } from "../AdminUI";
@@ -793,10 +794,46 @@ function EstadoCruce({ cruce, relleno }) {
   </>);
 }
 
+// Menú que se abre al lado de su botón, por encima de todo: no queda encerrado en la tabla
+// cuando esta se desliza. Si abajo no entra, se abre para arriba. ancla: ref del contenedor del botón
+function MenuFlotante({ ancla, onCerrar, children, style }) {
+  const caja = useRef(null);
+  useLayoutEffect(() => {
+    const ubicar = () => {
+      const m = caja.current, b = ancla.current?.getBoundingClientRect();
+      if (!m || !b) return;
+      const W = document.documentElement.clientWidth, H = window.innerHeight;
+      const abajo = b.bottom + 4, arriba = b.top - 4 - m.offsetHeight;
+      const y = abajo + m.offsetHeight <= H - 8 || (arriba < 8 && H - b.bottom >= b.top) ? abajo : arriba;
+      m.style.top = Math.max(8, Math.min(y, H - 8 - m.offsetHeight)) + "px";
+      m.style.left = Math.max(8, Math.min(b.right - m.offsetWidth, W - 8 - m.offsetWidth)) + "px";
+    };
+    const tecla = e => { if (e.key === "Escape") onCerrar(); };
+    ubicar();
+    window.addEventListener("scroll", ubicar, true);
+    window.addEventListener("resize", ubicar);
+    window.addEventListener("keydown", tecla);
+    return () => {
+      window.removeEventListener("scroll", ubicar, true);
+      window.removeEventListener("resize", ubicar);
+      window.removeEventListener("keydown", tecla);
+    };
+  });
+  return createPortal(
+    <>
+      <div onClick={onCerrar} style={{ position: "fixed", inset: 0, zIndex: 89 }} />
+      <div ref={caja} style={{ position: "fixed", top: 0, left: 0, zIndex: 90, background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,0.16)", display: "flex", flexDirection: "column",
+        boxSizing: "border-box", maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100vh - 16px)", overflowY: "auto", textAlign: "left", ...style }}>
+        {children}
+      </div>
+    </>, document.body);
+}
+
 // ⋮ de cada celda de la planilla: W.O., goles y tarjetas, historial
 function MenuCelda({ p, fila, elegirModo, puedeResultado, clubes, esCambiado, onGoles, onHistorial }) {
   const puedeAca = usePuedeAca();
   const [abierto, setAbierto] = useState(false);
+  const ancla = useRef(null);
   const f = fila(p);
   const nomL = clubes.find(c => c.docId === p.localId)?.nombre || p.localNombre || "el local";
   const nomV = clubes.find(c => c.docId === p.visitanteId)?.nombre || p.visitanteNombre || "el visitante";
@@ -808,16 +845,14 @@ function MenuCelda({ p, fila, elegirModo, puedeResultado, clubes, esCambiado, on
     <MenuItem onClick={() => elegir(v)}><span style={{ display: "inline-block", width: 14, color: "#166534" }}>{f.modo === v ? "✓" : ""}</span>{txt}</MenuItem>
   );
   return (
-    <div style={{ position: "relative", flexShrink: 0 }}>
+    <div ref={ancla} style={{ position: "relative", flexShrink: 0 }}>
       <button onClick={() => setAbierto(a => !a)} title={faltan ? "Más opciones (faltan goles o tarjetas)" : "Más opciones"}
         style={{ position: "relative", background: "none", border: "none", cursor: "pointer", padding: "4px 3px", fontSize: 16, lineHeight: 1, color: "#6b7280", fontWeight: 900 }}>
         ⋮
         {faltan && <span style={{ position: "absolute", top: 2, right: 0, width: 7, height: 7, borderRadius: "50%", background: "#f59e0b" }} />}
       </button>
       {abierto && (
-        <>
-          <div onClick={() => setAbierto(false)} style={{ position: "fixed", inset: 0, zIndex: 19 }} />
-          <div style={{ position: "absolute", right: 0, top: "110%", zIndex: 20, background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,0.12)", display: "flex", flexDirection: "column", minWidth: 220, textAlign: "left", padding: 6, gap: 2 }}>
+          <MenuFlotante ancla={ancla} onCerrar={() => setAbierto(false)} style={{ minWidth: 220, padding: 6, gap: 2 }}>
             {puedeResultado && <>
               {op("", "Resultado normal")}
               {op("ambos", "Perdido para ambos")}
@@ -827,8 +862,7 @@ function MenuCelda({ p, fila, elegirModo, puedeResultado, clubes, esCambiado, on
             </>}
             {verGoles && <MenuItem onClick={() => { setAbierto(false); onGoles(p); }}><Ic n="pelota" /> Goles y tarjetas{faltan && <> <Ic n="alerta" /></>}</MenuItem>}
             <MenuItem onClick={() => { setAbierto(false); onHistorial(p); }}><Ic n="historial" /> Historial de cambios</MenuItem>
-          </div>
-        </>
+          </MenuFlotante>
       )}
     </div>
   );
@@ -839,6 +873,7 @@ function MenuCalendario({ cruce, onAplicar, hayCambios, onDeshacerInterzonal }) 
   const puedeArmar = usePuedeAca()("armado");
   const [abierto, setAbierto] = useState(false);
   const [reprogramar, setReprogramar] = useState(null);
+  const ancla = useRef(null);
   if (!puedeArmar) return null;
 
   const ps = Object.values(cruce.porCat);
@@ -862,13 +897,11 @@ function MenuCalendario({ cruce, onAplicar, hayCambios, onDeshacerInterzonal }) 
     await cambiar(p => ({ localId: p.visitanteId, visitanteId: p.localId, localNombre: p.visitanteNombre ?? "", visitanteNombre: p.localNombre ?? "" }));
   }
 
-  const caja = { position: "absolute", right: 0, top: "110%", zIndex: 20, background: "#fff", border: "1px solid #d1fae5", borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,0.12)", display: "flex", flexDirection: "column", minWidth: 210, textAlign: "left" };
-
   return (
-    <div style={{ position: "relative", flexShrink: 0 }}>
+    <div ref={ancla} style={{ position: "relative", flexShrink: 0 }}>
       <button style={{ ...btnChico, padding: "3px 8px" }} onClick={() => setAbierto(a => !a)} title="Calendario de este cruce"><Ic n="fixture" /></button>
       {abierto && (
-        <div style={{ ...caja, padding: 6, gap: 2 }}>
+        <MenuFlotante ancla={ancla} onCerrar={() => setAbierto(false)} style={{ minWidth: 210, padding: 6, gap: 2 }}>
           {!postergado && <MenuItem onClick={() => cambiar(() => ({ postergado: true, fechaReprogramada: "" }))}><Ic n="pausa" /> Postergar (sin día)</MenuItem>}
           <MenuItem onClick={() => { setAbierto(false); setReprogramar(reprog || ""); }}><Ic n="fixture" /> Reprogramar (poner día)</MenuItem>
           {(postergado || reprog) && <MenuItem onClick={() => cambiar(() => ({ postergado: false, fechaReprogramada: "" }))}><Ic n="volver" /> Vuelve al día de la fecha</MenuItem>}
@@ -876,10 +909,10 @@ function MenuCalendario({ cruce, onAplicar, hayCambios, onDeshacerInterzonal }) 
           {onDeshacerInterzonal && ps.some(p => p.esInterzonal) && (
             <MenuItem onClick={() => { setAbierto(false); onDeshacerInterzonal(cruce); }} deshabilitado={algunoJugado} ayuda={algunoJugado ? "Ya hay categorías jugadas" : "Los dos clubes vuelven a quedar libres"}><Ic n="cruz" /> Deshacer interzonal</MenuItem>
           )}
-        </div>
+        </MenuFlotante>
       )}
       {reprogramar !== null && (
-        <div style={{ ...caja, padding: 10, gap: 8 }}>
+        <MenuFlotante ancla={ancla} onCerrar={() => setReprogramar(null)} style={{ minWidth: 210, padding: 10, gap: 8 }}>
           <span style={{ fontSize: 12, color: "#374151" }}>Se juega el</span>
           <input type="date" value={reprogramar} onChange={e => setReprogramar(e.target.value)}
             style={{ border: "1px solid #d1fae5", borderRadius: 8, padding: "4px 8px", fontSize: 12 }} />
@@ -888,7 +921,7 @@ function MenuCalendario({ cruce, onAplicar, hayCambios, onDeshacerInterzonal }) 
               onClick={async () => { await cambiar(() => ({ postergado: false, fechaReprogramada: reprogramar })); setReprogramar(null); }}>Guardar</button>
             <button style={{ ...btnChico, flex: 1 }} onClick={() => setReprogramar(null)}>Cancelar</button>
           </div>
-        </div>
+        </MenuFlotante>
       )}
     </div>
   );

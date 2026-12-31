@@ -4,7 +4,7 @@ import { collection, doc, getDocs, getDoc, query, where } from "firebase/firesto
 import { leerPartidosCategoria } from "./partidosResumen";
 import { aplicarCabecera } from "./ligaActual";
 import { partidosDeZona, calcularSuspension, nombreFecha, CLASES, VISIBLES_POR_DEFECTO, claseDe, cargoDe, esDeTodoElClub } from "./admin/sanciones";
-import { puestos, golesDeOtrosTorneos, calcularGoleadores, normalTxt } from "./utils/goleadores";
+import { puestos, golesDeOtrosTorneos, calcularGoleadores } from "./utils/goleadores";
 import { nombreJugador, numerosDelJugador } from "./utils/jugador";
 import { historialJugador } from "./historial";
 import { calcularFairPlay, puntosFairPlay } from "./utils/fairPlay";
@@ -211,25 +211,18 @@ function unaVez(partidos, clave, leer) {
 // ── Perfil desde goleadores: busca la ficha del jugador y delega a VistaJugador ──
 function VistaGoleadorPerfil({ nombre, clubId, jugadorId, ligaId, ...resto }) {
   const [jugador, setJugador] = useState(null);
-  const { onBack, arriba, ancho, partidos } = resto;
+  const { onBack, arriba, ancho } = resto;
 
   useEffect(() => {
     let cancelado = false;
     const partes = nombre.split(", ");
-    const sinFicha = { apellido: partes[0] || nombre, nombre: partes.slice(1).join(", "), clubId, fotoUrl: null };
-    const buscar = async () => {
-      if (jugadorId) {
-        const d = await getDoc(doc(db, "ligas", ligaId, "jugadores", jugadorId));
-        if (d.exists()) return { docId: d.id, ...d.data() };
-      }
-      const s = await getDocs(query(collection(db, "ligas", ligaId, "jugadores"), where("clubId", "==", clubId)));
-      return s.docs.map(d => ({ docId: d.id, ...d.data() })).find(j => normalTxt(nombreJugador(j)) === normalTxt(nombre));
-    };
-    unaVez(partidos, `goleador|${jugadorId || ""}|${clubId}|${nombre}`, buscar)
-      .then(j => { if (!cancelado) setJugador(j || sinFicha); })
+    // Si la ficha se borró, igual se muestran sus goles
+    const sinFicha = { docId: jugadorId, apellido: partes[0] || nombre, nombre: partes.slice(1).join(", "), clubId, fotoUrl: null };
+    getDoc(doc(db, "ligas", ligaId, "jugadores", jugadorId))
+      .then(d => { if (!cancelado) setJugador(d.exists() ? { docId: d.id, ...d.data() } : sinFicha); })
       .catch(() => { if (!cancelado) setJugador(sinFicha); });
     return () => { cancelado = true; };
-  }, [nombre, clubId, jugadorId, ligaId, partidos]);
+  }, [nombre, clubId, jugadorId, ligaId]);
 
   if (!jugador) return <div><Portada onBack={onBack} arriba={arriba} ancho={ancho}><div style={{ fontSize: 21, fontWeight: 800, marginTop: 14 }}>{nombre}</div></Portada><Spinner /></div>;
   return <VistaJugador jugador={jugador} ligaId={ligaId} {...resto} />;
@@ -1028,7 +1021,7 @@ function TabGoleadores({ partidos, clubes, zona, ligaId, catNombre, ancho, onVer
       )}
       {lista.map((g, i) => {
         const club = clubes.find(c => c.docId === g.clubId);
-        const click = onVerJugador ? () => onVerJugador({ nombre: g.nombre, clubId: g.clubId, jugadorId: g.jugadorId }) : undefined;
+        const click = onVerJugador && g.jugadorId ? () => onVerJugador({ nombre: g.nombre, clubId: g.clubId, jugadorId: g.jugadorId }) : undefined;
         if (ancho) return (
           <div key={i} onClick={click} style={{ display: "grid", gridTemplateColumns: cols, gap: 8, padding: "10px 16px", borderTop: "1px solid #f0fdf4", alignItems: "center", cursor: click ? "pointer" : "default" }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: color(nros[i]) }}>{nros[i]}</span>
